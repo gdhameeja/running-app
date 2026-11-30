@@ -34,6 +34,7 @@ object RunJson {
         funRef = json.optJSONObject("fun")?.let {
             FunRef(it.optNum("easyPace"), it.optNum("bestBurst"), it.optNum("lastBurst"), it.optNum("bestFinish"), it.optNum("bestSteps")?.toInt())
         },
+        tones = json.optBoolean("tones", true),
     )
 
     private fun JSONObject.optNum(key: String): Double? = if (has(key) && !isNull(key)) getDouble(key) else null

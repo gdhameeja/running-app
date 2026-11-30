@@ -81,6 +81,7 @@ class RunTrackerService : Service(), LocationListener {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var locationManager: LocationManager
     private lateinit var speaker: Speaker
+    private val tonePlayer = TonePlayer()
     private var wakeLock: PowerManager.WakeLock? = null
 
     var engine: RunEngine? = null
@@ -300,6 +301,12 @@ class RunTrackerService : Service(), LocationListener {
     // ─── Output: voice, web layer, notification, disk ────────────────────────
 
     private fun speakAll(phrases: List<String>) {
+        val tones = engine?.takeTones().orEmpty()
+        if (tones.isNotEmpty()) {
+            // Focus first, so the music ducks under the tone; the voice waits for it
+            speaker.pause(Tones.durationMs(tones) + 150)
+            tonePlayer.play(tones)
+        }
         phrases.forEach(speaker::speak)
         engine?.funCoach?.takeBuzz()?.forEach(::vibrate)
     }

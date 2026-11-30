@@ -520,6 +520,12 @@ function funBuzz() {
 
 // ─── Utility ───────────────────────────────────────────────────────────────────
 
+// Web runs: the tones (tones.js), then what they announce once they've played
+function afterTone(kinds, say) {
+    const wait = RunTones.play(kinds);
+    if (wait) setTimeout(say, wait); else say();
+}
+
 function speakText(text) {
     // Web runs keep their own coach log; the Android service logs what it says
     if (!nativeRun && currentRunId && isRunLive()) coachLog.push([Math.round(runElapsedMs()), text]);
@@ -942,7 +948,7 @@ function announceMilestone(now) {
         }
     }
 
-    speakText(msg);
+    afterTone(["km"], () => speakText(msg));
     nextMilestone = (km + 1) * 1000;
     lastMilestoneTime = now;
 }
@@ -1248,6 +1254,16 @@ function renderPauseButton(paused) {
     runScreen().dataset.state = paused ? "paused" : "running";
     renderCurrentPace();
 }
+
+// Tones before voice cues (tones.js): on unless you turn them off. Read at the start of each run.
+(() => {
+    const box = document.getElementById("run-tones");
+    box.checked = RunTones.enabled();
+    box.addEventListener("change", () => {
+        RunTones.setEnabled(box.checked);
+        if (box.checked) RunTones.play(["work"]); // a sample
+    });
+})();
 
 document.getElementById("start-walk").addEventListener("click", () => {
     if (isRunLive() || workoutInTheWay()) return;
@@ -1890,12 +1906,14 @@ function startSegment(index, scheduledStart = Date.now()) {
     // The pace coach announces its own segments, with their pace
     const coached = guidedRun.coach ? guidedRun.coach.startSegment(index, runElapsedMs(), totalDistance) : [];
     const game = guidedRun.funCoach ? guidedRun.funCoach.startSegment(index, runElapsedMs(), totalDistance, webSteps()) : { ended: [], said: [] };
-    game.ended.forEach(speakText);
     // When catching up after throttled timers, skip segments that already ended
-    if (Date.now() < scheduledStart + durationSec * 1000) {
+    const live = Date.now() < scheduledStart + durationSec * 1000;
+    afterTone(live ? [RunTones.forSegment(seg)] : [], () => {
+        game.ended.forEach(speakText);
+        if (!live) return;
         if (coached.length) coachSay(coached); else announceSegment(seg, durationSec);
         game.said.forEach(speakText);
-    }
+    });
     funBuzz();
     updateGuidedRunUI();
     // updateGuidedRunUI may already have advanced past this segment

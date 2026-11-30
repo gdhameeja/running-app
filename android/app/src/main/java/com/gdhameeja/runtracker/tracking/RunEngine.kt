@@ -86,6 +86,8 @@ data class RunConfig(
     val meta: String? = null,
     /** Fun Runs: your earlier bursts and easy pace, for the games to compare against. */
     val funRef: FunRef? = null,
+    /** Short [Tones] before kilometre and segment cues. */
+    val tones: Boolean = true,
 )
 
 /**
@@ -583,7 +585,7 @@ class RunEngine(val config: RunConfig, now: Long) {
         }
 
         val speech = mutableListOf<String>()
-        if (totalDistance >= nextMilestone) speech += milestoneMessage(now)
+        if (totalDistance >= nextMilestone) { tone(Tones.KM); speech += milestoneMessage(now) }
         speech += checkGhost(now)
         ghostCue(now)?.let { speech += it }
         return logged(speech, now)
@@ -700,6 +702,7 @@ class RunEngine(val config: RunConfig, now: Long) {
                 // The pace coach announces its own segments, with their pace
                 val coached = coach?.startSegment(index, elapsed, totalDistance).orEmpty()
                 val game = funCoach?.startSegment(index, elapsed, totalDistance, stepsOrNull)
+                tone(Tones.forSegment(segments[index]))
                 game?.first?.let { speech += it }
                 speech += coached.ifEmpty { listOf(segmentAnnouncement(segments[index])) }
                 game?.second?.let { speech += it }
@@ -719,6 +722,13 @@ class RunEngine(val config: RunConfig, now: Long) {
         }
         return speech
     }
+
+    private val tones = mutableListOf<String>()
+
+    private fun tone(kind: String) { if (config.tones) tones += kind }
+
+    /** Tones queued since the last call, to play before the speech that came with them. */
+    fun takeTones(): List<String> = tones.toList().also { tones.clear() }
 
     private fun segmentAnnouncement(seg: GuidedSegment): String {
         seg.say?.let { return it }

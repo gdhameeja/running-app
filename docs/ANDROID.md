@@ -158,6 +158,14 @@ Tune-In run you hit and shrinks after one you missed (`run.guided.tuneIn`
 keeps the plan). During the run, two missed parts in a row make the rest 4%
 gentler.
 
+**Tones.** Before a kilometre announcement and at each guided segment change, a short
+tone plays and the voice waits for it: rising for a harder part, falling for a
+recovery or walk, two level notes for steady running, a tick at each kilometre.
+`Tones.kt` (played by `TonePlayer` in the service, after `Speaker.pause` has ducked
+the music) and `tones.js` (web runs) share the rules; `TonesTest.kt` and `tests.js`
+check the same cases. No vibration. "Tones before voice cues" on the Run tab turns
+them off; the run config carries it as `tones`.
+
 ## Ghost races, routes and run details
 
 | Piece | Where |

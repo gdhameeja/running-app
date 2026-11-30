@@ -87,6 +87,7 @@ function startNativeRun() {
         })) : null,
         // Fun Runs: your earlier games, for the service's FunCoach to compare against
         fun: guidedRun && guidedRun.session.fun ? guidedRun.session.fun : null,
+        tones: RunTones.enabled(),
         meta: JSON.stringify(meta),
     });
 }

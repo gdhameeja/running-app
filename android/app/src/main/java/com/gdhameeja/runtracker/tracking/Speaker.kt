@@ -79,6 +79,16 @@ class Speaker(context: Context) {
         if (tts.speak(text, TextToSpeech.QUEUE_ADD, null, "u${nextId++}") == TextToSpeech.ERROR) finished()
     }
 
+    /**
+     * Quiet for [ms] before whatever is spoken next, so a tone isn't talked over.
+     * It takes audio focus too, so music ducks under the tone.
+     */
+    fun pause(ms: Int) {
+        if (failed || !ready || ms <= 0) return
+        if (inFlight.getAndIncrement() == 0) requestFocus()
+        if (tts.playSilentUtterance(ms.toLong(), TextToSpeech.QUEUE_ADD, "u${nextId++}") == TextToSpeech.ERROR) finished()
+    }
+
     /** Runs [callback] once everything queued so far has been spoken. */
     fun whenIdle(callback: () -> Unit) {
         idleCallbacks += callback

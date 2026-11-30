@@ -1303,6 +1303,29 @@ function seeded(seed) { return () => (seed = (seed * 1664525 + 1013904223) % 429
 
 // ─── Gym and walks ───────────────────────────────────────────────────────────
 
+console.log("\n=== Tone Tests ===\n");
+
+// Mirrors TonesTest.kt, so tones.js and Tones agree
+(function testTones() {
+    const T = require("./tones.js");
+    const seg = (type, role = null, intensity = "", game = null) => ({ type, role, intensity, game });
+    const cases = [
+        [seg("run", "push"), "work", "A push"], [seg("run", "cruise"), "work", "A cruise interval"],
+        [seg("jog", "recover"), "recover", "A recovery jog"], [seg("run", "float"), "recover", "A float"],
+        [seg("walk", "easy"), "recover", "A walk break"], [seg("run", "easy"), "steady", "An easy run"],
+        [seg("warmup", "warmup"), "steady", "A warm-up"],
+        [seg("sprint", null, "All-out effort"), "work", "A course sprint"],
+        [seg("run", null, "Comfortably hard — short phrases only"), "work", "A course tempo"],
+        [seg("run", null, "Conversational pace"), "steady", "A course easy run"],
+        [seg("rest", null, "Complete rest"), "recover", "Course rest"],
+        [seg("cooldown", null, "Easy jog"), "steady", "A cool-down"],
+        [seg("run", null, "", "burst"), "work", "A Fun Run burst"],
+    ];
+    cases.forEach(([s, tone, what]) => assert(T.forSegment(s) === tone, `${what}: the ${tone} tone`));
+    assert(T.durationMs(["km"]) === 70 && T.durationMs(["work", "km"]) === 310 + 120 + 70 && T.durationMs([]) === 0, "Tone lengths cover every note and gap");
+    assert(T.play(["km"]) === 0, "No sound outside a browser");
+})();
+
 console.log("\n=== Strength Planner Tests ===\n");
 
 const SP = require("./strength-plan.js");
