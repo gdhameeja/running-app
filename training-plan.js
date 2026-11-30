@@ -200,6 +200,19 @@ const TrainingPlan = (() => {
         return { index, block: Math.floor(index / 4) + 1, blockWeek: index % 4, toRace: toRace != null && toRace >= 0 ? toRace : null };
     }
 
+    // Whether strength eases off this week too: the easier fourth week of a block,
+    // and the last week or two before a race. One set fewer and no stepping up,
+    // so the lighter running week isn't the hardest lifting week.
+    // { deload, text } — deload false without a plan.
+    function strengthWeek(plan, now) {
+        if (!plan || !plan.startedAt) return { deload: false, text: "" };
+        const w = weekInfo(plan, wr().monday(now));
+        if (w.toRace != null && w.toRace <= 1) return { deload: true, text: w.toRace === 0 ? "Race week" : "A week to race day" };
+        // Two weeks out, lift as usual: otherwise three light weeks in a row
+        if (w.blockWeek === 3 && w.toRace !== 2) return { deload: true, text: "Easier week" };
+        return { deload: false, text: "" };
+    }
+
     // What `day` (a time on that day) holds: { kind: "run"|"gym"|"rest", role, title, about, why, minutes, session, notes[] }
     // ctx: { runs, now, p5, weather, feel, signals: { tired, drift, restingUp }, today: bool }
     function dayPlan(plan, day, ctx) {
@@ -394,7 +407,7 @@ const TrainingPlan = (() => {
 
     return {
         ID, GOALS, easySession, DAY_NAMES, LONG_SPIKE, defaults, gymDaysFor, weekDays, roles, baseline, paces,
-        dayPlan, week, weekInfo, doneOn, weekTarget, streak, comeback, paceSuggestion, usualTime, nextReminder,
+        dayPlan, week, weekInfo, strengthWeek, doneOn, weekTarget, streak, comeback, paceSuggestion, usualTime, nextReminder,
     };
 })();
 

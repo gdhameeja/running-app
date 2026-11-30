@@ -199,6 +199,10 @@ ghosts, the pace chart, weekly volume) skips records with an `activity`.
   more reps would train endurance, not strength. Foot core and the monthly calf test
   are short extras saved with `light: true`: they don't move the A/B/C turn or count
   as a strength day.
+  In your plan's easier weeks (`TrainingPlan.strengthWeek`: the fourth week of a block,
+  and the last week before a race and race week) workouts are a set fewer and nothing
+  steps up. They're saved with `deload: true` and left out of progression, so the
+  week after picks up from the last normal workout. Without a plan there are no easier weeks.
 
 ## Fun Run games
 

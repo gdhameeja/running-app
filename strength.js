@@ -11,6 +11,7 @@ const Gym = (() => {
 
     let routines = null;
     let past = [];
+    let week = { deload: false, text: "" }; // TrainingPlan.strengthWeek, from your plan
     let session = null;
     let editing = null;
     let ticker = null;
@@ -39,6 +40,19 @@ const Gym = (() => {
         if (!upgraded) return Promise.resolve(record.routines);
         return saveCourseProgress(Object.assign({}, record, upgraded)).then(() => { CloudSync.soon(); return upgraded.routines; });
     }
+
+    // Whether this is an easier week in your plan (none without a plan)
+    function loadWeek() {
+        if (typeof TrainingPlan === "undefined") return Promise.resolve(week);
+        return new Promise((resolve) => {
+            const req = db.transaction(["courseProgress"]).objectStore("courseProgress").get(TrainingPlan.ID);
+            req.onsuccess = () => resolve(TrainingPlan.strengthWeek(req.result || null, Date.now()));
+            req.onerror = () => resolve({ deload: false, text: "" });
+        }).then(w => { week = w; return w; });
+    }
+
+    // Targets for a workout: the short extras never ease off
+    const targetFor = (ex, f, extra) => StrengthPlanner.target(ex, past, f, { deload: week.deload && !extra });
 
     function saveRoutines() {
         return saveCourseProgress({ progressId: ROUTINES_ID, routines, plan: StrengthPlanner.PLAN_VERSION }).then(() => CloudSync.soon());
@@ -107,11 +121,11 @@ const Gym = (() => {
     function start(routine) {
         if (isRunLive()) { alert("Finish your run before starting a workout."); return; }
         const feel = todayFeel();
+        const f = feel.feel || feel.suggested || "normal";
         session = {
             title: routine.title, light: routine.extra || undefined, startTime: Date.now(), at: 0, restEndsAt: null, holdEndsAt: null,
-            items: routine.exercises.map(ex => ({
-                ex, target: StrengthPlanner.target(ex, past, feel.feel || feel.suggested || "normal"), done: [],
-            })),
+            deload: (week.deload && !routine.extra) || undefined,
+            items: routine.exercises.map(ex => ({ ex, target: targetFor(ex, f, routine.extra), done: [] })),
         };
         saveDraft();
         if (NativeTracker.available) NativeTracker.workoutStart(routine.title).catch(() => {});
@@ -243,7 +257,7 @@ const Gym = (() => {
         // The draft goes only once this is safely stored. Put, not add: the app may
         // have died between the two last time.
         return updateRun({
-            runId: s.startTime, activity: "strength", title: s.title, light: s.light, startTime: s.startTime, endTime: end,
+            runId: s.startTime, activity: "strength", title: s.title, light: s.light, deload: s.deload, startTime: s.startTime, endTime: end,
             distance: 0, time: (end - s.startTime) / 1000, pace: 0, timeSeries: [], exercises,
             feel: todayFeel().feel || undefined,
         }).then(() => {
@@ -272,6 +286,7 @@ const Gym = (() => {
         const next = StrengthPlanner.upNext(routines, past);
         return `<div class="gym-list">
             <p class="gym-why">A full-body workout two or three times a week, taking them in turn. Leave a day between them.</p>
+            ${week.deload ? `<p class="gym-why gym-deload"><b>${escapeHtml(week.text)} in your plan, so strength eases off too:</b> a set fewer and no stepping up. These workouts don't count towards moving up, and next week picks up from before this one.</p>` : ""}
             ${routines.map((r, i) => cardHtml(r, i, i === next, f)).join("")}
             <h3 class="gym-extras-head">Short extras</h3>
             <p class="gym-why">Not part of the A, B, C turn, and they don't count as a strength day.</p>
@@ -287,7 +302,7 @@ const Gym = (() => {
                 <div class="gym-card-head"><b>${escapeHtml(r.title)}</b>${isNext ? '<span class="gym-next-tag">Up next</span>' : ""}${i == null ? "" : `<button class="btn-small gym-edit" data-i="${i}">Edit</button>`}</div>
                 ${about ? `<p class="gym-why">${about}</p>` : ""}
                 <ul class="gym-plan">${r.exercises.map(ex => {
-                    const t = StrengthPlanner.target(ex, past, f);
+                    const t = targetFor(ex, f, i == null);
                     return `<li><span>${escapeHtml(t.variation || ex.name)}</span><b>${targetText(t)}</b><small>${escapeHtml(t.why || "")}</small></li>`;
                 }).join("")}</ul>
                 <button class="up-next-start gym-start" ${i == null ? `data-extra="${r.id}"` : `data-i="${i}"`} ${r.exercises.length ? "" : "disabled"}><span class="material-icons">play_arrow</span> Start</button>
@@ -483,7 +498,7 @@ const Gym = (() => {
 
     function openPicker() {
         // From the store each time: another phone may have changed them through sync
-        return Promise.all([editing != null ? routines : loadRoutines(), getAllRuns()]).then(([r, runs]) => {
+        return Promise.all([editing != null ? routines : loadRoutines(), getAllRuns(), loadWeek()]).then(([r, runs]) => {
             routines = r;
             past = runs.filter(x => x.activity === "strength");
             pushScreen();

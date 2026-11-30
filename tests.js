@@ -1427,6 +1427,27 @@ function gym(day, weight, target, done, ex = benchEx) {
     t = SP.target(push, [on(1, 3, 12, [12, 12, 12])], "tired");
     assert(t.action === "hold" && t.level === 3, "Tired today: stay on this variation");
 
+    // An easier week in the plan: a set fewer, nothing steps up
+    const easy = { deload: true };
+    t = SP.target(push, [on(1, 3, 6, [6, 6, 7])], "normal", easy);
+    assert(t.action === "deload" && t.sets === 2 && t.reps === 6 && t.level === 3 && t.deload, "Easier week: 2 sets at last time's reps instead of one more");
+    t = SP.target(push, [on(1, 3, 12, [12, 12, 12])], "normal", easy);
+    assert(t.action === "deload" && t.variation === "Push-up" && t.reps === 12, "Easier week: no moving up the ladder");
+    t = SP.target(push, [on(1, 3, 9, [8, 7, 6]), on(2, 3, 9, [9, 7, 6])], "normal", easy);
+    assert(t.action === "back" && t.reps === 7 && t.sets === 2 && /^Missed twice/.test(t.why), "Easier week: a miss still eases off, and says why");
+    t = SP.target(benchEx, [gym(1, 60, 12, [12, 12, 12])], "normal", easy);
+    assert(t.weight === 60 && t.reps === 12 && t.sets === 2, "Easier week with weights: same weight, a set fewer");
+    t = SP.target(push, [], "normal", easy);
+    assert(t.action === "first" && t.sets === 2, "Easier week, first time: a set fewer too");
+    const calfTest = SP.PRESETS.find(p => p.id === "calftest");
+    assert(SP.target(calfTest, [], "normal", easy).sets === 2 && SP.target(calfTest, [], "normal", easy).action === "test", "The calf test is the same in an easier week");
+    assert(SP.deloadSets(3) === 2 && SP.deloadSets(5) === 3 && SP.deloadSets(1) === 1, "A third fewer sets, never none");
+    // The week after picks up from before it
+    const lighter = on(8, 3, 7, [7, 7]);
+    lighter.deload = true;
+    t = SP.target(push, [on(1, 3, 7, [7, 7, 7]), lighter]);
+    assert(t.action === "rep" && t.reps === 8 && t.sets === 3, "After the easier week: one more rep, from the last normal workout");
+
     // Timed holds
     t = SP.target(plank, []);
     assert(t.unit === "s" && t.reps === 20 && t.variation === "Plank", "Holds start at the bottom of their range, in seconds");
@@ -1710,6 +1731,14 @@ function gym(day, weight, target, done, ex = benchEx) {
     const roles = TP.roles(plan.runDays, "fitter");
     assert(roles[6] === "long" && Object.values(roles).filter(r => r === "quality").length === 1, "One long run and one harder session at three runs a week");
     assert(Object.values(TP.roles([0, 1, 3, 5, 6], "fitter")).filter(r => r.startsWith("quality")).length === 2, "Two harder sessions at five runs a week");
+
+    // Strength eases off in the easier fourth week and the last two weeks before a race
+    assert(!TP.strengthWeek(null, mon).deload, "No plan: strength never eases off on its own");
+    assert(!TP.strengthWeek(plan, mon + 2 * 7 * DAY).deload && TP.strengthWeek(plan, mon + 3 * 7 * DAY + DAY).deload, "Strength eases off in the plan's easier week");
+    assert(!TP.strengthWeek(plan, mon + 4 * 7 * DAY).deload, "...and builds again in the next block");
+    const racing = Object.assign({}, plan, { raceDate: mon + 5 * 7 * DAY + 5 * DAY });
+    assert(!TP.strengthWeek(racing, mon + 3 * 7 * DAY).deload, "Two weeks out, strength as usual, even in an easier week");
+    assert(TP.strengthWeek(racing, mon + 4 * 7 * DAY).deload && TP.strengthWeek(racing, mon + 5 * 7 * DAY).text === "Race week", "The last week before the race and race week are lighter");
     assert(Object.values(TP.roles([1, 3, 6], "start")).every(r => r !== "quality"), "Starting out: no hard sessions at all");
     [2, 3, 4, 5].forEach(n => {
         const d = TP.defaults(mon, { runs: n, gym: 2 });

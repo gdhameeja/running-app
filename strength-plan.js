@@ -207,9 +207,11 @@ const StrengthPlanner = (() => {
         return step > 0 ? Math.max(step, Math.round(weight / step) * step) : weight;
     }
 
-    // This exercise in each finished session, newest first
+    // This exercise in each finished session, newest first. Easier-week sessions
+    // are left out: they were lighter on purpose, so the week after picks up from
+    // the last normal one.
     function history(exerciseId, sessions) {
-        return sessions.filter(s => s.activity === "strength" && s.endTime)
+        return sessions.filter(s => s.activity === "strength" && s.endTime && !s.deload)
             .sort((a, b) => b.startTime - a.startTime)
             .map(s => (s.exercises || []).find(e => e.id === exerciseId))
             .filter(e => e && e.sets && e.sets.length);
@@ -231,8 +233,30 @@ const StrengthPlanner = (() => {
 
     const variationAt = (ex, level) => ex.ladder ? ex.ladder[Math.max(0, Math.min(level, ex.ladder.length - 1))] : null;
 
-    // { weight (null: you pick), reps, sets, level, variation, unit, action, why }
-    function target(ex, sessions, feel = "normal") {
+    // An easier week (TrainingPlan.strengthWeek): a set fewer, and anything that
+    // would step up stays where it was. Misses still ease off as usual.
+    const STEP_UPS = ["rep", "harder", "step", "load"];
+    const deloadSets = (sets) => Math.max(1, Math.round(sets * 2 / 3));
+
+    // { weight (null: you pick), reps, sets, level, variation, unit, action, why, deload }
+    // `deload`: this is an easier week (see deloadSets)
+    function target(ex, sessions, feel = "normal", { deload = false } = {}) {
+        const t = progression(ex, sessions, feel);
+        if (!deload || ex.test) return t;
+        const past = history(ex.id, sessions);
+        const last = past[0];
+        const sets = deloadSets(ex.sets);
+        const why = `Easier week: ${sets} ${sets === 1 ? "set" : "sets"}, no stepping up. Back to building next week`;
+        if (last && STEP_UPS.includes(t.action)) {
+            const level = ex.ladder ? Math.min(last.level != null ? last.level : ex.level || 0, ex.ladder.length - 1) : 0;
+            const reps = targetReps(last) || range(ex, level)[0];
+            return Object.assign({}, t, { weight: topWeight(last), reps, level, variation: variationAt(ex, level), sets, action: "deload", why, deload: true });
+        }
+        // A miss or a tired day keeps its own reason, with the easier week after it
+        return Object.assign({}, t, { sets, why: t.why ? `${t.why}. ${why}` : why, deload: true });
+    }
+
+    function progression(ex, sessions, feel) {
         const past = history(ex.id, sessions);
         const step = ex.repStep || 1;
         const word = ex.unit === "s" ? "seconds" : "reps";
@@ -366,7 +390,7 @@ const StrengthPlanner = (() => {
         return (session.exercises || []).filter(e => e.unit === "s").reduce((sum, e) => sum + e.sets.reduce((a, s) => a + s.reps, 0), 0);
     }
 
-    return { PRESETS, GROUPS, DEFAULT_ROUTINES, EXTRA_ROUTINES, PLAN_VERSION, upgradeRoutines, freshen, range, upNext, how, PATTERN_NAMES, patternOf, custom, target, change, spokenSet, restCues, holdCues, after, oneRepMax, volume, totalReps, totalHeld, progress };
+    return { PRESETS, GROUPS, deloadSets, DEFAULT_ROUTINES, EXTRA_ROUTINES, PLAN_VERSION, upgradeRoutines, freshen, range, upNext, how, PATTERN_NAMES, patternOf, custom, target, change, spokenSet, restCues, holdCues, after, oneRepMax, volume, totalReps, totalHeld, progress };
 })();
 
 if (typeof module !== "undefined") module.exports = StrengthPlanner;
