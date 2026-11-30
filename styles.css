@@ -2295,8 +2295,8 @@ summary.session-week-header > span:first-child { flex: 1; text-align: left; }
 .today-card { background: #fff; border-radius: 14px; padding: 14px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); text-align: left; }
 .today-setup h3 { margin: 0 0 6px; }
 .today-setup p { margin: 0 0 10px; color: #444; line-height: 1.4; }
-.today-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 8px; }
-.tw-day { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border: none; border-radius: 10px; background: #f1f3f8; color: #3f51b5; font: inherit; cursor: pointer; }
+.today-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-bottom: 8px; }
+.tw-day { position: relative; margin: 0; min-width: 0; box-shadow: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border: none; border-radius: 10px; background: #f1f3f8; color: #3f51b5; font: inherit; cursor: pointer; }
 .tw-day small { font-size: 11px; color: #666; font-weight: 600; }
 .tw-day .material-icons { font-size: 20px; }
 .tw-day.today { outline: 2px solid #3f51b5; background: #e8eaf6; }
@@ -2332,7 +2332,7 @@ summary.session-week-header > span:first-child { flex: 1; text-align: left; }
 #plan-screen { position: fixed; inset: 0; z-index: 1200; flex-direction: column; background: #fafafa; overflow: hidden; }
 #plan-screen .rd-body { flex: 1; overflow-y: auto; text-align: left; }
 .plan-goals { display: flex; flex-wrap: wrap; gap: 6px; }
-.plan-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.plan-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .plan-day { padding: 10px 0; border: 1px solid #c5cae9; border-radius: 8px; background: #fff; color: #3f51b5; font: inherit; font-size: 13px; box-shadow: none; }
 .plan-goal { padding: 8px 12px; border: 1px solid #c5cae9; border-radius: 18px; background: #fff; color: #3f51b5; font: inherit; font-size: 14px; box-shadow: none; }
 .plan-goal.on { background: #3f51b5; color: #fff; border-color: #3f51b5; }
