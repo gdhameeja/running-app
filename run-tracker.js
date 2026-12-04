@@ -30,7 +30,7 @@ const currentRun = {
     funResults: null,       // how the Fun Run games went
     guided: null,           // the course session / Tune-In / plan run being followed
     ghost: null,            // the ghost being raced
-    previousTimeSeries: null, // your last run, for "faster than your last run"
+    usualSplits: null, // your usual time for each km, for "8 seconds quicker than usual"
 };
 
 // Set just before Start: a walk instead of a run, and "Just run" (no pace or distance on screen)
@@ -97,9 +97,11 @@ function startRun() {
     resetRun(activity);
     showNewRunScreen(justRun);
 
-    getLatestRun()
-        .then(previousRun => {
-            currentRun.previousTimeSeries = previousRun && !activity ? previousRun.timeSeries : null;
+    // Your usual kilometres in today's heat (no waiting long for the weather)
+    const weather = Promise.race([Enrich.todayWeather(), new Promise(res => setTimeout(() => res(null), 1500))]).catch(() => null);
+    Promise.all([activity ? null : getAllRuns(), weather])
+        .then(([runs, today]) => {
+            currentRun.usualSplits = runs ? RunAnalysis.usualKmSplits(runs, Date.now(), today) : null;
             currentRun.id = Date.now();
             const { guided, ghost } = currentRun;
             return saveRun({
@@ -182,7 +184,11 @@ function stopRun() {
         });
 }
 
-// Resets the run UI and saves the finished run. Resolves with false if it couldn't be saved.
+// Shorter than this when you finish, and the app asks whether to keep it
+const SHORT_RUN_M = 200;
+
+// Resets the run UI and saves the finished run (or throws away a false start you
+// don't want). Resolves with false if it couldn't be saved.
 function endRun(endTime) {
     stopClock();
     stopAutoSave();
@@ -197,6 +203,15 @@ function endRun(endTime) {
     const pace = distance > 0 ? (runTime / (distance / 1000)) : 0;
 
     if (!currentRun.id) { closeRunScreen(); return Promise.resolve(); }
+    // Under 200 m is nearly always a false start: ask before keeping it
+    if (distance < SHORT_RUN_M) {
+        const what = currentRun.activity === "walk" ? "walk" : "run";
+        if (!confirm(`Only ${Math.round(distance)} m. Keep this ${what}? Cancel throws it away.`)) {
+            return deleteRun(currentRun.id)
+                .then(() => CloudSync.soon(), err => console.error("Couldn't discard the run:", err))
+                .then(() => closeRunScreen());
+        }
+    }
     return getRunById(currentRun.id)
         .then(runData => {
             runData = runData || { runId: currentRun.id, startTime: currentRun.startTime, activity: currentRun.activity || undefined };
@@ -394,7 +409,7 @@ function startNativeRun() {
     };
     return NativeTracker.start({
         runId: currentRun.id,
-        previousTimeSeries: currentRun.previousTimeSeries || null,
+        usualSplits: currentRun.usualSplits && currentRun.usualSplits.length ? currentRun.usualSplits : null,
         ghost: ghost ? { targetM: ghost.targetM, timeSeries: ghost.ghostTimeSeries } : null,
         guided: guided ? guided.segments.map(s => ({
             type: s.type, durationSec: Math.round(s.duration * 60), intensity: s.intensity,

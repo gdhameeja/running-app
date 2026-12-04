@@ -227,3 +227,30 @@ function RA_TRIM(run, ms) { return RunAnalysis.trimRun(run, ms); }
     assert(findBestEfforts([car, real], [5])[5].run === real, "A car you forgot to stop for doesn't set a PB");
     assert(Math.abs(RunAnalysis.fiveKPace([car, real], 10) - 300) < 1, "Nor does it set your predicted 5K");
 })();
+
+// ─── Your usual kilometres, for the kilometre announcements ──────────────────
+
+(function testUsualKmSplits() {
+    const now = Date.UTC(2026, 11, 1);
+    // A run whose kilometres take `secs` each, `daysAgo`, in `feelsC`
+    const run = (daysAgo, secs, feelsC, extra = {}) => {
+        const start = now - daysAgo * 86400000, ts = [];
+        let t = 0;
+        secs.forEach((s, i) => { for (let m = 100; m <= 1000; m += 100) ts.push({ distance: i * 1000 + m, time: Math.round((t + s * m / 1000) * 1000) }); t += s; });
+        return Object.assign({ runId: start, startTime: start, endTime: start + t * 1000, distance: secs.length * 1000, time: t,
+            timeSeries: ts, weather: feelsC == null ? undefined : { feelsC } }, extra);
+    };
+    const runs = [run(1, [420, 400, 410], 30), run(3, [430, 405, 400], 30), run(5, [410, 395, 405], 30), run(7, [440, 410], 30),
+        run(2, [300, 300, 300], 30, { activity: "walk" })];
+    const plain = RA.usualKmSplits(runs, now);
+    assert(plain.length === 3 && plain[0] === 425 && plain[1] === 403,
+        `Median of each kilometre over your runs, walks left out (${plain})`);
+    assert(plain[2] === 405, "The third kilometre: 3 runs reached it");
+    assert(RA.usualKmSplits(runs.slice(0, 2), now).length === 0, "Fewer than 3 runs: nothing to compare with");
+    const cool = RA.usualKmSplits(runs, now, { feelsC: 20 });
+    // 30°C feels-like is 4.8% slower than cool, 20°C 0.8%
+    assert(cool[0] === Math.round(425 * 1.008 / 1.048), `A cooler day: your usual is quicker (${cool[0]} vs ${plain[0]})`);
+    const old = [run(40, [500, 500, 500], 30), run(41, [500, 500, 500], 30), run(42, [500, 500, 500], 30), run(43, [500, 500, 500], 30)];
+    // Last 6: the 4 recent ones and the 2 newest old ones (all 8 would give 470)
+    assert(RA.usualKmSplits([...runs, ...old], now)[0] === 435, "Only your last 6 runs count");
+})();

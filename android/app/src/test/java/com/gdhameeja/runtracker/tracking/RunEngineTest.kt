@@ -193,11 +193,36 @@ class RunEngineTest {
     }
 
     @Test
-    fun milestoneComparesWithPreviousRun() {
-        val previous = listOf(TimePoint(1000.0, 400_000L))
-        val r = runner(RunConfig(runId = 1, previousTimeSeries = previous))
-        r.run(290, 3.5)
-        assertTrue(r.spoken.any { it.endsWith("faster than your last run.") })
+    fun kilometreComparesWithYourUsual() {
+        // 3.5 m/s: the first kilometre in about 286 s
+        val quick = runner(RunConfig(runId = 1, usualSplits = listOf(300.0, null)))
+        quick.run(600, 3.5)
+        assertTrue(quick.spoken.any { it.startsWith("You've completed 1 kilometer in ") && it.endsWith(" seconds quicker than usual.") })
+        // No usual for the second kilometre: just the time
+        assertTrue(quick.spoken.any { it.startsWith("You've completed 2 kilometers in ") && it.endsWith(".") && !it.contains("usual") })
+
+        val slow = runner(RunConfig(runId = 1, usualSplits = listOf(200.0)))
+        slow.run(300, 3.5)
+        assertTrue(slow.spoken.any { Regex(""". 1:2\d slower than usual\.$""").containsMatchIn(it) })
+
+        val level = runner(RunConfig(runId = 1, usualSplits = listOf(287.0)))
+        level.run(300, 3.5)
+        assertTrue(level.spoken.any { it.endsWith("Right on your usual.") })
+    }
+
+    @Test
+    fun kilometreLeavesOutYourUsualWhenTheCoachSetsThePace() {
+        val paced = listOf(GuidedSegment("run", 600, "Steady", role = "cruise", pace = 290.0))
+        val r = runner(RunConfig(runId = 1, usualSplits = listOf(300.0), guided = paced))
+        r.run(320, 3.5)
+        assertTrue(r.spoken.any { it.startsWith("You've completed 1 kilometer in ") })
+        assertFalse(r.spoken.any { it.contains("usual") })
+    }
+
+    @Test
+    fun usualSplitsComeFromTheWebLayer() {
+        val json = org.json.JSONObject().put("runId", 1).put("usualSplits", org.json.JSONArray().put(412.0).put(org.json.JSONObject.NULL).put(398))
+        assertEquals(listOf(412.0, null, 398.0), RunJson.parseConfig(json).usualSplits)
     }
 
     @Test

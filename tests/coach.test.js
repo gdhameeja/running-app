@@ -224,3 +224,87 @@ const { TuneInPlanner } = require("../coach.js");
     const afterFurther = TuneInPlanner.plan([...runs, faded], at()).info;
     assert(afterFurther.baseStep === faster.baseStep && afterFurther.template === faster.template, "Faster ignores Further runs");
 })();
+
+// ─── Max heart rate shrugs off a watch's odd spike ───────────────────────────
+
+(function testMaxHeartRate() {
+    const run = (bpms) => ({ hr: { max: Math.max(...bpms), samples: bpms.map((b, i) => [i * 60000, b]) } });
+    const steady = [run([150, 178, 180]), run([150, 179, 181]), run([140, 170, 176])];
+    assert(TuneInPlanner.maxHeartRate(steady.slice(0, 2)) === null, "Needs 3 runs with heart rate");
+    assert(TuneInPlanner.maxHeartRate(steady) === 181, "Real peaks: the highest");
+    assert(TuneInPlanner.maxHeartRate([...steady, run([150, 176, 212])]) === 181, "One reading of 212 in a run: ignored");
+    assert(TuneInPlanner.maxHeartRate([...steady, run([150, 205, 206])]) === 181, "A run far above every other: not trusted alone");
+    assert(TuneInPlanner.maxHeartRate([...steady, run([150, 186, 187]), run([150, 184, 185])]) === 187, "A new peak two runs agree on: taken");
+})();
+
+// ─── Intervals: 4-minute reps at your 5K pace ────────────────────────────────
+
+(function testIntervals() {
+    const now = Date.UTC(2026, 9, 21);
+    const base = [...fakeRuns(8, 5, 360, now), ...fakeRuns(1, 5, 330, now - 20 * 86400000)];
+    // Four Faster Tune-Ins done: the fifth in the rotation is Intervals
+    const done = (k) => ({ runId: k, startTime: now - (k + 2) * 86400000, endTime: now - (k + 2) * 86400000 + 1800000, distance: 5000, time: 1800, pace: 360,
+        guided: { tuneIn: { mode: "faster", template: "Waves", baseStep: 0.03, mainStartMs: 305000, mainEndMs: 1625000, targetPace: 350 } } });
+    const runs = [...base, ...[0, 1, 2, 3].map(done)];
+    const p = TuneInPlanner.plan(runs, now);
+    const i = p.info, reps = p.session.segments.filter(s => s.role === "push");
+    const p5 = TuneInPlanner.plan(base, now).info.p5;
+    assert(i.template === "Intervals" && i.reps.n === 3 && reps.length === 3, "Fifth in the rotation: 3 × 4 min in a 22-min main set");
+    assert(reps.every(s => s.duration === 4 && s.pace === Math.round(p5 / 5) * 5) && i.targetPace === reps[0].pace, `Reps at your 5K pace (${p5.toFixed(0)} s/km)`);
+    assert(p.session.segments.filter(s => s.role === "recover").every(s => s.duration === 3), "3-minute jogs between");
+    assert(/^Rep 1 of 3\./.test(reps[0].say) && /Last one!$/.test(reps[2].say), "The voice counts the reps");
+    assert(Math.round(p.session.segments.slice(1, -1).reduce((a, s) => a + s.duration * 60, 0)) === i.mainS, "Reps, jogs and a steady start fill the main set");
+    assert(TuneInPlanner.plan(runs, now, "tired").info.targetPace >= i.targetPace * 1.02, "Tired: reps 3% easier");
+    assert(TuneInPlanner.plan(runs, now, "normal", null, { mainS: 600 }).info.reps.n === 2, "A 10-minute main set still has 2 reps");
+    assert(TuneInPlanner.plan(runs, now, "normal", null, { mainS: 3600 }).info.reps.n === 6, "Made longer: up to 6 reps");
+
+    // Judged on the reps alone; doesn't move the Faster step
+    const t = p.session.tuneIn;
+    const end = t.mainEndMs + 180000, ts = [{ distance: 0, time: 0 }];
+    let d = 0;
+    for (let ms = 10000; ms <= end; ms += 10000) {
+        const inRep = t.reps.windows.some(([a, b]) => ms > a && ms <= b);
+        d += 10 / (inRep ? t.targetPace : 420) * 1000;
+        ts.push({ distance: d, time: ms });
+    }
+    const start = now + 3600000;
+    const ran = { runId: start, startTime: start, endTime: start + end, distance: d, time: end / 1000, pace: end / d, timeSeries: ts,
+        guided: { title: p.session.title, segments: p.session.segments, tuneIn: t } };
+    const r = TuneInPlanner.result(ran);
+    assert(r.reps.done === 3 && Math.abs(r.ratio - 1) < 0.01, `Reps at the target: ratio ${r.ratio.toFixed(3)}, though the jogs were slow`);
+    const next = TuneInPlanner.plan([...runs, ran], start + 7200000).info;
+    assert(next.baseStep === i.baseStep && next.template === "Waves", "The Faster step ignores Intervals; the rotation moves on");
+})();
+
+// ─── The speed curve: best stretches inside runs cap the paces ───────────────
+
+(function testSpeedCurve() {
+    const now = Date.UTC(2026, 9, 21);
+    // 30-min runs at 6:00 with a 10-minute stretch at `fast` s/km in the middle
+    const run = (k, fast) => {
+        const start = now - (k + 1) * 2 * 86400000, ts = [];
+        let d = 0;
+        for (let s = 0; s <= 1800; s += 5) {
+            ts.push({ distance: d, time: s * 1000 });
+            d += 5 / (s >= 600 && s < 1200 ? fast : 360) * 1000;
+        }
+        return { runId: start, startTime: start, endTime: start + 1800000, distance: d, time: 1800, pace: 1800 / (d / 1000), timeSeries: ts };
+    };
+    const even = [0, 1, 2, 3, 4, 5].map(k => run(k, 360));
+    const old = TuneInPlanner.plan(fakeRuns(6, 5, 360, now), now).info;
+    assert(!old.fromCurve, "No GPS tracks: the 5K estimate caps it, as before");
+
+    const two = [...even.slice(0, 4), run(4, 320), run(5, 320)];
+    const p = TuneInPlanner.plan(two, now).info;
+    assert(p.fromCurve && Math.abs(p.capPace - 320 * Math.pow(p.mainS / 600, 0.06)) < 3,
+        `Cap from two runs' 10 min at 5:20, stretched by Riegel to the main set (${p.capPace.toFixed(0)} s/km)`);
+
+    const one = [...even.slice(0, 5), run(5, 280)];
+    const q = TuneInPlanner.plan(one, now).info;
+    assert(q.capPace > 330, `One run alone (a glitch?) can't set the curve (${q.capPace.toFixed(0)} s/km)`);
+
+    // Old cap from whole runs would hold the target; the curve lets it go to the step
+    const all = [...even.slice(0, 2), ...[2, 3, 4, 5].map(k => run(k, 320))];
+    const r = TuneInPlanner.plan(all, now).info;
+    assert(r.targetPace < r.usualPace / (1 + r.baseStep) + 3 && !r.capped, "Best stretches well past usual: the step isn't clipped");
+})();

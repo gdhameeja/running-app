@@ -140,6 +140,7 @@ function renderTuneInCard() {
 }
 
 function fasterCardHtml(i, sess) {
+    if (i.reps) return intervalsCardHtml(i);
     const pct = Math.round((i.usualPace / i.targetPace - 1) * 100);
     let last = "";
     if (i.last && i.last.pace) {
@@ -150,9 +151,18 @@ function fasterCardHtml(i, sess) {
     }
     return `
         <div class="tunein-target"><b>${formatPace(i.targetPace)}</b> /km<small>average for the ${i.mainMin}-min main set</small></div>
-        <p class="tunein-why">Your usual pace is ${formatPace(i.usualPace)} /km (last ${i.runsUsed} runs). Today: ${pct > 0 ? `${pct}% quicker` : pct < 0 ? `${-pct}% easier${i.eased ? "" : ", as you're tired"}` : "your usual average"}${i.capped && i.feel !== "tired" ? `, held back by your 5K fitness${i.feel === "fresh" ? " (fresh can't go past it)" : ""}` : ""}.${last}</p>
+        <p class="tunein-why">Your usual pace is ${formatPace(i.usualPace)} /km (last ${i.runsUsed} runs). Today: ${pct > 0 ? `${pct}% quicker` : pct < 0 ? `${-pct}% easier${i.eased ? "" : ", as you're tired"}` : "your usual average"}${i.capped && i.feel !== "tired" ? `, held at ${i.fromCurve ? `the quickest you've run for ${i.mainMin} min (${formatPace(i.capPace)})` : "your 5K fitness"}${i.feel === "fresh" ? " (fresh can't go past it)" : ""}` : ""}.${last}</p>
         ${i.eased ? `<p class="tunein-why">Longer main set than planned (${Math.round(i.plannedMainS / 60)} min): target eased ${((i.eased - 1) * 100).toFixed(1)}% for it.</p>` : ""}
         <p class="tunein-why"><b>${escapeHtml(sess.title.replace("Tune-In: ", ""))}</b>: ${i.about}. ${i.totalMin} min with warm-up and cool-down.</p>`;
+}
+
+// Intervals: the reps' pace is your 5K pace, not a step on your usual
+function intervalsCardHtml(i) {
+    const pct = Math.round((i.usualPace / i.targetPace - 1) * 100);
+    return `
+        <div class="tunein-target"><b>${formatPace(i.targetPace)}</b> /km<small>${i.reps.n} × ${i.reps.repS / 60} min, easy jogs between</small></div>
+        <p class="tunein-why">${i.fromCurve ? "The quickest you've run for that long, from your best stretches" : "Your 5K pace today"}${i.feel === "tired" ? ", 3% easier as you're tired" : ""}: ${pct}% quicker than your usual ${formatPace(i.usualPace)} /km. Harder than any other Tune-In, but short.</p>
+        <p class="tunein-why"><b>Intervals</b>: ${i.about}. Four-minute reps near 5K pace are the best-studied way to get quicker. ${i.totalMin} min with warm-up and cool-down.</p>`;
 }
 
 function furtherCardHtml(i) {

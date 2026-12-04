@@ -177,11 +177,12 @@ const Enrich = (() => {
         const why = [];
         if (sleepMin != null) why.push(`${Math.floor(sleepMin / 60)}h ${sleepMin % 60}m sleep`);
         if (restingHr != null && baseline != null) why.push(`resting HR ${restingHr} (usually ${baseline})`);
+        // The watch only ever suggests easing off: a good night doesn't mean a harder
+        // run (Saw 2016: how you say you feel tracks readiness better than these).
+        // Fresh is yours to pick.
         let feel = null;
         if (sleepMin != null || (restingHr != null && baseline != null)) {
-            if ((sleepMin != null && sleepMin < 360) || (restingHr != null && baseline != null && restingHr >= baseline + 5)) feel = "tired";
-            else if ((sleepMin == null || sleepMin >= 450) && (restingHr == null || baseline == null || restingHr <= baseline)) feel = "fresh";
-            else feel = "normal";
+            feel = (sleepMin != null && sleepMin < 360) || (restingHr != null && baseline != null && restingHr >= baseline + 5) ? "tired" : "normal";
         }
         return { feel, sleepMin, restingHr, baseline, why: why.join(", ") };
     }

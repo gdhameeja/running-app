@@ -9,7 +9,7 @@ object RunJson {
 
     fun parseConfig(json: JSONObject): RunConfig = RunConfig(
         runId = json.getLong("runId"),
-        previousTimeSeries = json.optJSONArray("previousTimeSeries")?.let(::parseTimeSeries),
+        usualSplits = json.optJSONArray("usualSplits")?.let { a -> (0 until a.length()).map { if (a.isNull(it)) null else a.getDouble(it) } },
         ghost = json.optJSONObject("ghost")?.let {
             val target = if (it.has("targetM")) it.getDouble("targetM") else it.getInt("targetKm") * 1000.0
             GhostConfig(target, parseTimeSeries(it.getJSONArray("timeSeries")))

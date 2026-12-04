@@ -79,7 +79,8 @@ data class GhostConfig(val targetMeters: Double, val timeSeries: List<TimePoint>
 
 data class RunConfig(
     val runId: Long,
-    val previousTimeSeries: List<TimePoint>? = null,
+    /** Your usual time (s) for kilometre 1, 2, ... (null where unknown), in today's heat. */
+    val usualSplits: List<Double?>? = null,
     val ghost: GhostConfig? = null,
     val guided: List<GuidedSegment>? = null,
     /** Opaque JSON from the web layer (ghost/guided context), handed back on recovery. */
@@ -314,8 +315,13 @@ class RunEngine(val config: RunConfig, now: Long) {
             return null
         }
 
-        fun previousTimeAtDistance(ts: List<TimePoint>?, distance: Double): Long? =
-            ts?.firstOrNull { it.distance >= distance }?.time
+        /** A kilometre's time against your usual for it: "8 seconds quicker than usual." */
+        fun versusUsual(diffSec: Double): String {
+            val s = abs(diffSec).roundToLong()
+            if (s < 3) return "Right on your usual."
+            val amount = if (s < 60) "$s seconds" else formatTime(s)
+            return "$amount ${if (diffSec < 0) "quicker" else "slower"} than usual."
+        }
     }
 
     var status = Status.RUNNING
@@ -761,14 +767,9 @@ class RunEngine(val config: RunConfig, now: Long) {
                 if (elapsed < ghostTime) msg += " $diffStr ahead of your ghost."
                 else if (elapsed > ghostTime) msg += " $diffStr behind your ghost."
             }
-        } else {
-            val previous = previousTimeAtDistance(config.previousTimeSeries, km * 1000.0)
-            if (previous != null) {
-                val diff = previous - elapsed
-                val diffStr = formatTime((abs(diff) / 1000.0).roundToLong())
-                if (diff > 0) msg += " $diffStr faster than your last run."
-                else if (diff < 0) msg += " $diffStr slower than your last run."
-            }
+        } else if (coach == null && kmCovered == 1) {
+            // Against your usual for this kilometre; not while the coach is giving you paces
+            config.usualSplits?.getOrNull(km - 1)?.let { msg += " " + versusUsual(splitSec - it) }
         }
 
         nextMilestone = (km + 1) * 1000.0

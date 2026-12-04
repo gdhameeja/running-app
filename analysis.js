@@ -508,6 +508,35 @@ const RunAnalysis = (() => {
         return Math.min(0.1, Math.max(0, t - 18) * 0.004);
     }
 
+    // Your usual time (s) for each kilometre of a run: [km 1, km 2, ...], the median
+    // over your last 6 runs (not walks) that got that far, each counted as if run
+    // in today's heat (`weather`; without it, as run). A kilometre fewer than 3
+    // runs reached is null.
+    function usualKmSplits(runs, now = Date.now(), weather = null) {
+        const today = 1 + heatSlowdown(weather);
+        const recent = runs.filter(r => r.endTime && !r.activity && r.startTime < now && r.distance >= 1000 && r.time > 0)
+            .sort((a, b) => b.startTime - a.startTime).slice(0, 6);
+        const per = recent.map(r => {
+            const ts = seriesForRun(r);
+            if (!ts) return [];
+            // Without today's weather, as they were run
+            const scale = weather ? today / (1 + heatSlowdown(r.weather)) : 1;
+            const out = [];
+            for (let km = 1; km * 1000 <= r.distance; km++) {
+                const a = km === 1 ? 0 : timeAtDistance(ts, (km - 1) * 1000), b = timeAtDistance(ts, km * 1000);
+                out.push(a != null && b != null ? (b - a) / 1000 * scale : null);
+            }
+            return out;
+        });
+        const splits = [];
+        for (let i = 0; i < Math.max(0, ...per.map(p => p.length)); i++) {
+            const xs = per.map(p => p[i]).filter(x => x != null).sort((a, b) => a - b);
+            splits.push(xs.length >= 3 ? Math.round(xs.length % 2 ? xs[(xs.length - 1) / 2] : (xs[xs.length / 2 - 1] + xs[xs.length / 2]) / 2) : null);
+        }
+        while (splits.length && splits[splits.length - 1] == null) splits.pop();
+        return splits;
+    }
+
     // Moving ms into the run -> ms since `run.startTime` on the clock, using `run.pauses`.
     function wallOffset(run, movingMs) {
         let t = movingMs;
@@ -651,7 +680,7 @@ ${points.join("\n")}
         sparseSeries, completeSeries, bestEffort, runBestEffort, sliceSeries, kmSplits, findStops, paceSegments, quantile, metres,
         routeSignature, coverage, sameRoute, groupRoutes, rankRoute,
         MIN_PACE, toGpx, fiveKPace, vo2max, fitnessAge, segmentTarget, guidedReport, parseDuration, formatDistance, trimRun,
-        minettiFactor, flatMetres, hillFactor, heatSlowdown, wallOffset, hrBetween, cadenceBetween,
+        minettiFactor, flatMetres, hillFactor, heatSlowdown, usualKmSplits, wallOffset, hrBetween, cadenceBetween,
     };
 })();
 

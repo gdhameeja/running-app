@@ -284,8 +284,9 @@ function displayRunSummary(run) {
             const verdict = tune.held ? "held it, so next time goes further 🎯" : tune.finished ? "it faded a little, so next time is the same distance" : "ended early";
             if (tune.pace) lines.push(`Further: ${km(tune.metres)} of ${km(tune.targetM)} km at ${formatPace(tune.pace)} /km (aim ${formatPace(tune.target)}) · ${verdict}.`);
         } else if (tune && tune.pace) {
-            const verdict = tune.ratio <= 1.01 ? "nailed it 🎯" : tune.ratio <= 1.04 ? "close" : "a tough one; next time adjusts";
-            lines.push(`Tune-In main set: ${formatPace(tune.pace)} /km vs target ${formatPace(tune.target)} · ${verdict}${tune.finished ? "" : " (ended early)"}.`);
+            const verdict = tune.ratio <= 1.01 ? "nailed it 🎯" : tune.ratio <= 1.04 ? "close" : tune.reps ? "a tough one" : "a tough one; next time adjusts";
+            if (tune.reps) lines.push(`Intervals: ${tune.reps.done} of ${tune.reps.of} reps at ${formatPace(tune.pace)} /km vs target ${formatPace(tune.target)} · ${verdict}.`);
+            else lines.push(`Tune-In main set: ${formatPace(tune.pace)} /km vs target ${formatPace(tune.target)} · ${verdict}${tune.finished ? "" : " (ended early)"}.`);
         }
         summaryElement.querySelector(".summary-extra").innerHTML = lines.join("<br>");
         Today.render();

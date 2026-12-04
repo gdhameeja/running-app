@@ -14,8 +14,10 @@
 //    "Tired"/"Fresh" nudge it for the day.
 //  - It reaches that average with intervals (push, surge, float, recover):
 //    the paces are solved so the time-weighted average speed is the target,
-//    and capped by your predicted 5K pace so no part asks for more than
-//    you've already shown you can do.
+//    and capped by your speed curve (the quickest you've held each length of
+//    time inside your runs) so no part asks for more than you've shown.
+//  - Every fifth one is Intervals instead: 4-minute reps at your 5K pace with
+//    3-minute jogs, judged on the reps alone and left out of the step.
 // Adjusting today (the card's "Adjust today"): warm-up, main set and cool-down
 // can be changed for one day. A longer main set eases the target the way
 // Riegel's formula says pace slows with time, and a longer run you didn't
@@ -117,6 +119,13 @@ const TuneInPlanner = (() => {
                 return [["cruise", a, 0.97], ["cruise", b, 1.0], ["push", mainS - a - b - 30, 1.03], ["surge", 30, 1.1]];
             },
         },
+        {
+            // Not an average to hit: 4-minute reps at your 5K pace with easy jogs
+            // between, the best-studied way for runners to get quicker
+            // (Helgerud 2007; Rosenblat 2021: longer reps, bigger gains)
+            name: "Intervals", about: "4-minute reps at your 5K pace with 3-minute easy jogs between",
+            intervals: { repS: 240, jogS: 180, maxReps: 5 },
+        },
     ];
 
     function analysis() {
@@ -164,6 +173,73 @@ const TuneInPlanner = (() => {
         return r.distance * RA.hillFactor(r) / r.time * (1 + RA.heatSlowdown(r.weather));
     }
 
+    // ─── Your speed curve: the quickest you've held each length of time ─────
+    // Whole runs include warm-ups and cool-downs, so the best stretch inside a run
+    // says more about what you can do. Each run's best 2, 4, 6, 10, 15, 20, 30
+    // and 45 minutes, counted as if flat and cool like the run around it. Each
+    // length takes your second-best run, so one GPS glitch or one run read as
+    // hillier than it was can't set it. A part of a given length is then capped
+    // at the best any nearby length predicts
+    // (Riegel's 1.06 between them). The idea of Smyth & Muniz-Pumares 2020 and
+    // Hunter et al. 2023: best efforts from training, not a test.
+    const CURVE_S = [120, 240, 360, 600, 900, 1200, 1800, 2700];
+    const CURVE_RUNS = 3;
+    const effortCache = new Map();
+
+    // { seconds: quickest pace (s/km) over any stretch that long } for one run, as if flat and cool
+    function bestEfforts(r) {
+        const key = `${r.runId}:${r.time}:${r.distance}`;
+        if (effortCache.has(key)) return effortCache.get(key);
+        const RA = analysis();
+        const series = RA.seriesForRun(r);
+        const out = {};
+        if (series && series.length > 10 && r.distance > 0 && r.time > 0) {
+            const flat = normalSpeed(r) / (r.distance / r.time);
+            const T = series[series.length - 1].time;
+            for (const d of CURVE_S) {
+                if (T < d * 1000) break;
+                let best = Infinity;
+                for (let t = 0; t + d * 1000 <= T; t += 2000) {
+                    const m = RA.distanceAtTime(series, t + d * 1000) - RA.distanceAtTime(series, t);
+                    const pace = m > 0 ? d / (m / 1000) : Infinity;
+                    if (pace >= RA.MIN_PACE && pace < best) best = pace;
+                }
+                if (best < Infinity) out[d] = best / flat;
+            }
+        }
+        effortCache.set(key, out);
+        return out;
+    }
+
+    // pace(seconds): the quickest pace (s/km, flat and cool) your recent runs say you
+    // can hold that long, or null with fewer than 3 runs that have a GPS track
+    function speedCurve(runs, now) {
+        const recent = runs.filter(r => r.endTime && r.startTime < now && r.startTime > now - WINDOW_DAYS * DAY_MS &&
+            !r.activity && r.distance >= 1000);
+        const all = {};
+        let used = 0;
+        for (const r of recent) {
+            const e = bestEfforts(r);
+            if (!Object.keys(e).length) continue;
+            used++;
+            for (const d in e) (all[d] = all[d] || []).push(e[d]);
+        }
+        if (used < CURVE_RUNS) return null;
+        const best = {};
+        for (const d in all) if (all[d].length >= 2) best[d] = all[d].sort((a, b) => a - b)[1];
+        const have = CURVE_S.filter(d => best[d]);
+        if (!have.length) return null;
+        return (seconds) => {
+            const t = Math.max(seconds, 120);
+            // From efforts within 3x either way; past them, from the longest
+            let near = have.filter(d => d >= t / 3 && d <= t * 3);
+            if (!near.length) near = [have[have.length - 1]];
+            const pace = Math.min(...near.map(d => best[d] * Math.pow(t / d, 0.06)));
+            // Under 2 minutes, as quick as the 2-minute best (30 s and less: 6% quicker)
+            return seconds <= 30 ? pace * 0.94 : pace;
+        };
+    }
+
     // Predicted 5K pace (s/km) from runs counted as if flat and cool (same window and
     // rules as RunAnalysis.fiveKPace), then put on a route with `hillFactor` in `heat`
     function fiveKToday(runs, now, hillFactor, heat) {
@@ -207,18 +283,42 @@ const TuneInPlanner = (() => {
         const pace = d > 0 ? (end - tune.mainStartMs) / d : null;
         const hills = RA.hillFactor(run, tune.mainStartMs, end) / (tune.hillFactor || 1);
         const hr = RA.hrBetween(run, tune.mainStartMs, end);
+        if (tune.reps) {
+            // Intervals: your pace over the reps you ran, against the rep pace
+            let ms = 0, m = 0, done = 0;
+            for (const [a, b] of tune.reps.windows) {
+                const e = Math.min(b, run.time * 1000);
+                if (e - a < 60000) continue;
+                ms += e - a;
+                m += RA.distanceAtTime(series, e) - RA.distanceAtTime(series, a);
+                if (e >= b - 5000) done++;
+            }
+            const repPace = m > 0 ? ms / m : null;
+            return { finished, pace: repPace, target: tune.targetPace, ratio: repPace ? repPace / hills / tune.targetPace : Infinity,
+                hills, hr, reps: { done, of: tune.reps.n } };
+        }
         return { finished, pace, target: tune.targetPace, ratio: pace ? pace / hills / tune.targetPace : Infinity, hills, hr };
     }
 
-    // Your highest heart rate seen across runs, once 3 runs have heart rate
+    // Your max heart rate as your runs show it, or null before 3 runs with heart rate.
+    // A wrist watch now and then reads one beat count far too high, so each run's
+    // max needs 2 readings within 3 bpm of it (else its next-highest reading), and
+    // the highest run max needs another run within 3% of it.
     function maxHeartRate(runs) {
-        const withHr = runs.filter(r => r.hr && r.hr.max);
-        return withHr.length >= 3 ? Math.max(...withHr.map(r => r.hr.max)) : null;
+        const runMax = (r) => {
+            const bpm = (r.hr.samples || []).map(x => x[1]).sort((a, b) => b - a);
+            if (bpm.length < 3) return r.hr.max;
+            return bpm[1] >= bpm[0] - 3 ? bpm[0] : bpm[1];
+        };
+        const maxes = runs.filter(r => r.hr && r.hr.max).map(runMax).sort((a, b) => b - a);
+        if (maxes.length < 3) return null;
+        const i = maxes.findIndex((m, k) => k + 1 < maxes.length && maxes[k + 1] >= m * 0.97);
+        return maxes[i < 0 ? 1 : i];
     }
 
     // The learned step: bigger after a Tune-In run you hit, smaller after one you missed
     function learnedStep(runs, now) {
-        const last = runs.filter(r => r.endTime && r.startTime < now && modeOf(r) === "faster")
+        const last = runs.filter(r => r.endTime && r.startTime < now && modeOf(r) === "faster" && !r.guided.tuneIn.reps)
             .sort((a, b) => b.startTime - a.startTime)[0];
         if (!last) return { step: BASE_STEP, last: null };
         const prev = last.guided.tuneIn.baseStep;
@@ -242,8 +342,21 @@ const TuneInPlanner = (() => {
     }
 
     // The main set as [role, seconds, factor] parts that fill `mainS`
-    function layout(tpl, mainS) {
+    function layout(tpl, mainS, adjusted) {
         if (tpl.build) return tpl.build(mainS);
+        if (tpl.intervals) {
+            // As many reps as fit (one more allowed when you've made it longer),
+            // whatever's left steady at the start
+            const { repS, maxReps } = tpl.intervals;
+            const n = clamp(Math.floor((mainS + tpl.intervals.jogS) / (repS + tpl.intervals.jogS)), [2, maxReps + (adjusted ? 1 : 0)]);
+            // Two reps at least: in a short main set the jog shortens (not below 1.5 min)
+            const jogS = n === 2 ? clamp(Math.floor((mainS - 2 * repS) / 30) * 30, [90, tpl.intervals.jogS]) : tpl.intervals.jogS;
+            const parts = [];
+            for (let k = 0; k < n; k++) parts.push(["push", repS, 1], ...(k < n - 1 ? [["recover", jogS]] : []));
+            const used = n * repS + (n - 1) * jogS;
+            if (mainS > used) parts.unshift(["settle", mainS - used, 1.0]);
+            return parts;
+        }
         const parts = [];
         let used = 0, i = 0;
         for (;;) {
@@ -276,13 +389,6 @@ const TuneInPlanner = (() => {
         }
     }
 
-    // The fastest a part may go (m/s), from your predicted 5K pace and its length:
-    // about 800 m race pace for 30 s, 3K pace up to 2 min, 5K pace beyond
-    function capSpeed(p5, seconds) {
-        if (!p5) return Infinity;
-        return 1000 / (p5 * (seconds <= 30 ? 0.9 : seconds <= 120 ? 0.96 : 1.0));
-    }
-
     // { ready: false, have, need } until there are enough runs, then
     // { ready: true, session, info }. `weather` is today's (enrich.js), if known.
     // `adjust`: today's choices, { warmupS, mainS, cooldownS }, any of them.
@@ -305,34 +411,65 @@ const TuneInPlanner = (() => {
         const mainS = chosen(adjust, "mainS", plannedMainS, 60);
         const cooldownS = chosen(adjust, "cooldownS", COOLDOWN_S, 60);
         const adjusted = warmupS !== WARMUP_S || mainS !== plannedMainS || cooldownS !== COOLDOWN_S;
-        const ease = longerEase(mainS, plannedMainS);
-        const parts = layout(tpl, mainS);
+        const ease = tpl.intervals ? 1 : longerEase(mainS, plannedMainS);
+        const parts = layout(tpl, mainS, mainS > plannedMainS);
         const easyV = usual * 0.87;
         const p5 = analysis().fiveKPace(runs, now);
         // The cap on the same footing as `usual`: your 5K as if flat and cool, then
         // on your usual route in today's weather (a raw 5K from hot-weather runs
         // would sit below a heat-adjusted usual and flatten every target to it)
         const p5Today = fiveKToday(runs, now, hillFactor, heat) || p5;
+        // The quickest a part this long may go (s/km, today): from your speed curve,
+        // else from your predicted 5K (about 800 m race pace for 30 s, 3K up to 2 min)
+        const curve = speedCurve(runs, now);
+        const capPace = (seconds) => curve ? curve(seconds) * hillFactor * (1 + heat)
+            : p5Today ? p5Today * (seconds <= 30 ? 0.9 : seconds <= 120 ? 0.96 : 1.0) : null;
 
         // The step you've earned, never past 5K pace nor below your usual; then how
         // you feel: tired eases off even when the cap is what's holding you back,
         // fresh adds a little but still never past 5K pace
-        const capV = p5Today ? 1000 / (p5Today * AVG_CAP) : Infinity;
+        const capV = capPace(mainS) ? 1000 / (capPace(mainS) * AVG_CAP) : Infinity;
         const want = usual * (1 + learned.step + (FEEL_STEP[feel] || 0));
         const earned = Math.max(usual, Math.min(usual * (1 + learned.step), capV));
         const v = Math.min(earned * (1 + (FEEL_STEP[feel] || 0)), Math.max(capV, usual)) / ease;
-        const solved = solve(parts, v, easyV, (seconds) => capSpeed(p5Today, seconds));
-        const paces = solved.speeds.map(x => 1000 / x);
-        const capped = solved.capped || v < want - 1e-9;
+        let paces, capped, repPace;
+        if (tpl.intervals) {
+            // Reps at the pace you could hold for all of them back to back (about your
+            // 5K pace or a little quicker; tired: 3% easier), and at least 3% quicker
+            // than your usual pace when the curve lags behind it
+            const repsS = parts.filter(p => p[0] === "push").reduce((a, p) => a + p[1], 0);
+            repPace = Math.min(capPace(repsS) || Infinity, 1000 / usual / 1.03) * (feel === "tired" ? 1.03 : 1);
+            paces = parts.map(p => p[0] === "push" ? repPace : p[0] === "recover" ? 1000 / easyV : 1000 / usual);
+            capped = false;
+        } else {
+            const solved = solve(parts, v, easyV, (seconds) => capPace(seconds) ? 1000 / capPace(seconds) : Infinity);
+            paces = solved.speeds.map(x => 1000 / x);
+            capped = solved.capped || v < want - 1e-9;
+        }
 
         const round5 = (x) => Math.round(x / 5) * 5;
-        const main = parts.map((p, i) => segment(p[0], p[1], round5(paces[i])));
+        const reps = parts.filter(p => p[0] === "push").length;
+        let k = 0;
+        const main = parts.map((p, i) => {
+            if (!tpl.intervals || p[0] === "settle") return segment(p[0], p[1], round5(paces[i]));
+            if (p[0] === "recover") return segment("recover", p[1], round5(paces[i]), { say: `Easy jog. Rep ${k + 1} in ${p[1] / 60} minutes.` });
+            k++;
+            const pace = round5(paces[i]);
+            return segment("push", p[1], pace, {
+                label: `Rep ${k}/${reps}`,
+                say: `Rep ${k} of ${reps}. ${spokenPace(pace)} for ${p[1] / 60} minutes.${k === reps ? " Last one!" : " Go!"}`,
+            });
+        });
         const segments = [segment("warmup", warmupS, round5(1000 / easyV)), ...main];
         if (cooldownS > 0) segments.push(segment("cooldown", cooldownS, null));
 
         // The average the rounded paces actually add up to
         const metres = main.reduce((a, s) => a + s.duration * 60 / s.pace * 1000, 0);
-        const targetPace = mainS / (metres / 1000);
+        // Intervals are judged on the reps alone
+        const targetPace = tpl.intervals ? round5(repPace) : mainS / (metres / 1000);
+        let at = 5000 + warmupS * 1000;
+        const windows = [];
+        main.forEach(sg => { const ms = sg.duration * 60000; if (tpl.intervals && sg.role === "push") windows.push([at, at + ms]); at += ms; });
         const tuneIn = {
             mode: "faster", template: tpl.name, usualPace: 1000 / usual, targetPace, step, baseStep: learned.step, feel,
             capped: !!capped, runsUsed: recent.length, hillFactor, heat,
@@ -341,6 +478,7 @@ const TuneInPlanner = (() => {
             // What the app planned, when you changed it for today
             planned: adjusted ? { warmupS: WARMUP_S, mainS: plannedMainS, cooldownS: COOLDOWN_S } : undefined,
             eased: ease > 1 ? ease : undefined,
+            reps: tpl.intervals ? { n: reps, repS: tpl.intervals.repS, windows } : undefined,
         };
         const total = Math.round((warmupS + mainS + cooldownS) / 60);
         // About how far it all is, against your longest run of the last 30 days
@@ -350,12 +488,14 @@ const TuneInPlanner = (() => {
             ready: true,
             info: Object.assign({
                 about: tpl.about, mainMin: mainS / 60, totalMin: total, last: learned.last, p5: p5Today,
+                capPace: capPace(mainS), fromCurve: !!curve,
                 warmupS, mainS, cooldownS, plannedMainS, adjusted, estKm: estM / 1000, longestKm: longest / 1000,
                 spike: longest >= 1000 && estM > longest * SPIKE,
             }, tuneIn),
             session: {
                 title: `Tune-In: ${tpl.name}`, type: "tune",
-                description: `${total} min · ${mainS / 60} min main set averaging ${coachPace(targetPace)} /km`,
+                description: tpl.intervals ? `${total} min · ${reps} × ${tpl.intervals.repS / 60} min at ${coachPace(targetPace)} /km`
+                    : `${total} min · ${mainS / 60} min main set averaging ${coachPace(targetPace)} /km`,
                 segments, tuneIn,
             },
         };

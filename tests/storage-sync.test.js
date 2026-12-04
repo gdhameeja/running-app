@@ -303,7 +303,6 @@ async function testSync() {
     const session = await Store.getRunById(T);
     assert(session.activity === "strength" && session.exercises[0].sets.length === 3, "A gym session reaches the other phone whole");
     assert((await Store.getRunById(T + 1)).activity === "walk", "A walk stays a walk");
-    assert((await Store.getLatestRun()) === null, "Neither counts as your last run");
 
     // Equal stamps either side of a chunk
     srv = fakeServer();

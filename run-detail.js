@@ -448,6 +448,10 @@ const RunDetail = (() => {
                 `. ${res.held ? "Held: the next one goes a little further." : "Not quite held: the next one keeps the distance."}` : "";
             return `<p class="gr-note">Further: ${km(t.targetM)} km planned at ${formatPace(t.anchorPace)} /km${nudge}.${how}</p>`;
         }
+        if (t.reps) {
+            const reps = res && res.pace ? ` You ran <b>${res.reps.done}</b> of them at <b>${formatPace(res.pace)}</b> /km on average.` : "";
+            return `<p class="gr-note">Intervals: ${t.reps.n} × ${t.reps.repS / 60} min at ${formatPace(t.targetPace)} /km, your 5K pace that day (usual pace ${formatPace(t.usualPace)} /km).${reps}</p>`;
+        }
         const how = res && res.pace ? ` You averaged <b>${formatPace(res.pace)}</b> /km in the main set.` : "";
         return `<p class="gr-note">Planned from your last ${t.runsUsed} runs: usual pace ${formatPace(t.usualPace)} /km, ` +
             `target ${formatPace(t.targetPace)} /km for the main set (${Math.round(t.step * 100)}% quicker).${how}</p>`;

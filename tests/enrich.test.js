@@ -14,7 +14,7 @@ const RA = RunAnalysis;
     const high = Enrich.suggest([[now - 9 * H, now - H]], [...usualRhr, [now - 2 * H, 62]], now);
     assert(high.feel === "tired" && high.baseline === 55, "Resting HR 7 above usual: tired, even after a full night");
     const good = Enrich.suggest([[now - 9 * H, now - H]], [...usualRhr, [now - 2 * H, 54]], now);
-    assert(good.feel === "fresh", "8 h sleep and normal resting HR: fresh");
+    assert(good.feel === "normal", "8 h sleep and normal resting HR: normal (the watch never suggests fresh)");
     assert(Enrich.suggest([], [], now).feel === null, "No watch data: no suggestion");
 })();
 

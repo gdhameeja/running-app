@@ -156,7 +156,13 @@ quicker than your usual pace, reached with pushes, surges, floats and
 recoveries, and capped by your predicted 5K pace. The step grows after a
 Tune-In run you hit and shrinks after one you missed (`run.guided.tuneIn`
 keeps the plan). During the run, two missed parts in a row make the rest 4%
-gentler.
+gentler. Paces are capped by your speed curve: your second-best stretch of 2-45
+minutes across recent runs (as if flat and cool), so a part is never asked to
+go quicker than you've run for that long; with under 3 GPS runs, by your
+predicted 5K. Every fifth Faster run is Intervals: 4-minute reps at the pace the curve gives for all the reps back to back
+with 3-minute jogs (2-5 reps, 6 when you lengthen it); `tuneIn.reps` holds the
+rep windows, the result is judged on them alone, and the step ignores it. The
+watch's suggested feel is only ever Tired or Normal: Fresh is yours to pick.
 
 **Adjust today.** The card's "Adjust today" changes the warm-up (3-15 min), main
 set (10-60 min) and cool-down (0-10 min) for that day only (saved with the date
@@ -174,6 +180,13 @@ run of the last 30 days. The main stretch is timed pieces of about 5 minutes
 (`cruise`, so `PaceCoach.kt` checks the pace) whose `say` counts the distance
 down. `tuneIn.mode` is `"further"`, with `anchorPace`, `targetM` and `plannedM`;
 Faster's learning ignores these runs. Neither mode is part of the training plan.
+
+**Kilometres.** Each kilometre is announced with its time and, on runs, against
+your usual for that kilometre: "6:52. 8 seconds quicker than usual." The usual is
+the median over your last 6 runs that got that far (3 at least), each counted as
+if in today's heat (`RunAnalysis.usualKmSplits`, sent as `usualSplits`). Walks and
+runs where the coach sets the pace leave it out; a ghost race compares with the
+ghost instead. Finishing under 200 m asks whether to keep it (`endRun`).
 
 **Tones.** Before a kilometre announcement and at each guided segment change, a short
 tone plays and the voice waits for it: rising for a harder part, falling for a

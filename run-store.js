@@ -189,22 +189,6 @@ function getRunById(runId) {
     return finished(tx, () => summary.result ? Object.assign(summary.result, details.result) : null);
 }
 
-function getLatestRun() {
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction(["runs"], "readonly");
-        const store = tx.objectStore("runs");
-        const index = store.index("startTime");
-        const req = index.openCursor(null, "prev");
-        req.onsuccess = (event) => {
-            const cursor = event.target.result;
-            // Walks and gym sessions live here too, but they aren't runs
-            if (cursor && cursor.value.activity) cursor.continue();
-            else resolve(cursor ? cursor.value : null);
-        };
-        req.onerror = (e) => reject("Error retrieving latest run: " + e.target.error);
-    });
-}
-
 // Removes a run that never reached the cloud (nothing recorded, or you said no)
 function forgetRun(runId) {
     const tx = db.transaction(["runs", "runDetails"], "readwrite");
@@ -298,7 +282,7 @@ function getCourseProgress(courseId) {
 if (typeof module !== "undefined") {
     module.exports = {
         initDB, splitRun, deriveRun, exportableRun, saveRun, updateRun, storeRemoteRun, patchRun, saveLiveRun,
-        getAllRuns, loadAllRuns, getRunById, getLatestRun, forgetRun, deleteRun, getDeletedRuns,
+        getAllRuns, loadAllRuns, getRunById, forgetRun, deleteRun, getDeletedRuns,
         RECORDS, getRecord, getRecordsFrom, saveRecord, getActiveCourses, getCourseProgress,
         database: () => db,
     };
