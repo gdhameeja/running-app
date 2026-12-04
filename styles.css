@@ -2118,6 +2118,22 @@ summary.session-week-header > span:first-child { flex: 1; text-align: left; }
 .tunein-plan .sc-segment { justify-self: start; }
 .tunein-card .up-next-start { color: #004d40; }
 
+/* Faster | Further, Further's pace, and "Adjust today" (tunein-ui.js) */
+.tunein-modes { display: flex; gap: 4px; margin: 10px 0; padding: 3px; border-radius: 20px; background: rgba(255, 255, 255, 0.12); }
+.tunein-mode { flex: 1; margin: 0; padding: 7px 4px; font-size: 14px; border-radius: 17px; background: transparent; color: #fff; box-shadow: none; }
+.tunein-mode.active { background: #fff; color: #004d40; font-weight: 500; }
+.tunein-pace { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 14px; }
+.tunein-pace span { flex: 1; text-align: center; }
+.tunein-nudge, .tunein-step button {
+    margin: 0; padding: 6px 10px; min-width: 40px; font-size: 14px; border-radius: 16px;
+    background: rgba(255, 255, 255, 0.18); color: #fff; box-shadow: none;
+}
+.tunein-adjust summary { cursor: pointer; font-size: 14px; margin: 6px 0; }
+.tunein-step { display: grid; grid-template-columns: 1fr auto 4.5em auto; gap: 8px; align-items: center; padding: 4px 0; font-size: 14px; }
+.tunein-step b { text-align: center; font-variant-numeric: tabular-nums; }
+.tunein-card .tunein-reset { color: #fff; text-decoration: underline; padding: 4px 0; }
+.tunein-warn { font-size: 13px; margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: rgba(255, 193, 7, 0.22); }
+
 .rd-checkins {
     display: flex;
     flex-wrap: wrap;

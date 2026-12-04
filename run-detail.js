@@ -439,6 +439,15 @@ const RunDetail = (() => {
     function tuneInNote(run) {
         const t = run.guided.tuneIn;
         const res = TuneInPlanner.result(run);
+        if (t.mode === "further") {
+            const km = (m) => (Math.round(m / 100) / 10).toFixed(1);
+            const nudge = t.nudge ? `, your usual ${formatPace(t.usualPace)} ${t.nudge > 0 ? "+" : "−"} ${Math.abs(t.nudge)} s` : ", your usual pace";
+            const how = res && res.pace ? ` You covered <b>${km(res.metres)}</b> km of it at <b>${formatPace(res.pace)}</b> /km` +
+                (res.fade ? `; the last third was ${Math.abs(Math.round((res.fade - 1) * 100))}% ${res.fade > 1 ? "slower" : "quicker"} than the first` : "") +
+                (res.drift != null ? `, and your heart rate drifted ${(res.drift * 100).toFixed(1)}% for the pace` : "") +
+                `. ${res.held ? "Held: the next one goes a little further." : "Not quite held: the next one keeps the distance."}` : "";
+            return `<p class="gr-note">Further: ${km(t.targetM)} km planned at ${formatPace(t.anchorPace)} /km${nudge}.${how}</p>`;
+        }
         const how = res && res.pace ? ` You averaged <b>${formatPace(res.pace)}</b> /km in the main set.` : "";
         return `<p class="gr-note">Planned from your last ${t.runsUsed} runs: usual pace ${formatPace(t.usualPace)} /km, ` +
             `target ${formatPace(t.targetPace)} /km for the main set (${Math.round(t.step * 100)}% quicker).${how}</p>`;

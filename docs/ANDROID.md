@@ -158,6 +158,23 @@ Tune-In run you hit and shrinks after one you missed (`run.guided.tuneIn`
 keeps the plan). During the run, two missed parts in a row make the rest 4%
 gentler.
 
+**Adjust today.** The card's "Adjust today" changes the warm-up (3-15 min), main
+set (10-60 min) and cool-down (0-10 min) for that day only (saved with the date
+in `localStorage`, so tomorrow plans afresh). A longer main set eases the target
+by Riegel's exponent; the run keeps `tuneIn.planned`, and missing a set you made
+longer never shrinks the step. The card warns when the whole run would go more
+than 10% past your longest run of the last 30 days (Frandsen 2025).
+
+**Further** is the card's other mode: your usual pace (nudged in 5 s steps; the
+nudge is kept) for a little more distance each time. About 6% more after a run
+held to the end (main-stretch pace within 3%, last third within 3% of the first,
+heart-rate drift under 5% when there is heart rate), the same again after one
+that faded, 10% less after two; never planned more than 10% past your longest
+run of the last 30 days. The main stretch is timed pieces of about 5 minutes
+(`cruise`, so `PaceCoach.kt` checks the pace) whose `say` counts the distance
+down. `tuneIn.mode` is `"further"`, with `anchorPace`, `targetM` and `plannedM`;
+Faster's learning ignores these runs. Neither mode is part of the training plan.
+
 **Tones.** Before a kilometre announcement and at each guided segment change, a short
 tone plays and the voice waits for it: rising for a harder part, falling for a
 recovery or walk, two level notes for steady running, a tick at each kilometre.

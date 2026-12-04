@@ -279,7 +279,11 @@ function displayRunSummary(run) {
             if (rep && rep.judged) lines.push(`Workout: ${rep.onTarget} of ${rep.judged} segments on target.`);
         }
         const tune = TuneInPlanner.result(run);
-        if (tune && tune.pace) {
+        if (tune && tune.mode === "further") {
+            const km = (m) => (Math.round(m / 100) / 10).toFixed(1);
+            const verdict = tune.held ? "held it, so next time goes further 🎯" : tune.finished ? "it faded a little, so next time is the same distance" : "ended early";
+            if (tune.pace) lines.push(`Further: ${km(tune.metres)} of ${km(tune.targetM)} km at ${formatPace(tune.pace)} /km (aim ${formatPace(tune.target)}) · ${verdict}.`);
+        } else if (tune && tune.pace) {
             const verdict = tune.ratio <= 1.01 ? "nailed it 🎯" : tune.ratio <= 1.04 ? "close" : "a tough one; next time adjusts";
             lines.push(`Tune-In main set: ${formatPace(tune.pace)} /km vs target ${formatPace(tune.target)} · ${verdict}${tune.finished ? "" : " (ended early)"}.`);
         }
