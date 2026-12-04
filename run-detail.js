@@ -500,7 +500,7 @@ const RunDetail = (() => {
 
     function renderGuided(run, runs) {
         const box = document.getElementById("rd-guided");
-        const p5 = RunAnalysis.fiveKPace(runs, run.startTime);
+        const p5 = RunAnalysis.fiveKOnDay(runs, run);
         const rep = RunAnalysis.guidedReport(run, run.guided, p5);
         if (!rep) { box.innerHTML = checkInsHtml(run); return; }
         if (run.guided.segments.some(x => x.type === "play")) {
@@ -538,7 +538,7 @@ const RunDetail = (() => {
                 }).join("")}
             </table>
             ${run.ratings && run.ratings.length ? "" : run.guided && run.guided.tuneIn ? tuneInNote(run) : `<p class="gr-note">${p5
-                ? `Targets come from your predicted 5K pace of ${formatPace(p5)} /km (your best recent run, scaled to 5K). Without heart rate, effort is judged by pace.`
+                ? `Targets come from your predicted 5K pace of ${formatPace(p5)} /km that day (your best recent stretches, counted as if flat and cool, then slowed for that day's heat). Each part is measured from a few seconds after its cue. Without heart rate, effort is judged by pace.`
                 : "Do a run of 1.5 km or more and pace targets will appear here."}</p>`}
             ${checkInsHtml(run)}`;
     }

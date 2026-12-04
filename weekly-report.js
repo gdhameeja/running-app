@@ -317,7 +317,7 @@ const WeeklyReport = (() => {
         const q = week.runs.filter(r => r.guided && r.guided.segments && r.guided.segments.some(x => x.pace));
         let judged = 0, onTarget = 0, slow = 0;
         q.forEach(r => {
-            const rep = ra().guidedReport(r, r.guided, ra().fiveKPace(sessions, r.startTime));
+            const rep = ra().guidedReport(r, r.guided, ra().fiveKOnDay(sessions, r));
             if (!rep) return;
             judged += rep.judged; onTarget += rep.onTarget;
             slow += rep.rows.filter(x => x.status === "slow").length;

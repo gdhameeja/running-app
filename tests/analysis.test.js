@@ -77,7 +77,8 @@ function straightTrack(totalM, speed = 4, stopAt = null, stopMs = 0, lng = 77.59
 })();
 
 (function testGuidedReport() {
-    // 5 s countdown, 1 min easy, 1 min hard, 1 min rest; 5K pace 5:00/km
+    // 5 s countdown, 1 min easy, 1 min hard, 1 min rest; 5K pace 5:00/km. You change
+    // pace 4 s after each cue, as on real runs
     const guided = { segments: [
         { type: "run", duration: 1, intensity: "Conversational pace" },
         { type: "run", duration: 1, intensity: "90% max effort" },
@@ -86,7 +87,7 @@ function straightTrack(totalM, speed = 4, stopAt = null, stopMs = 0, lng = 77.59
     const track = [];
     let d = 0;
     for (let t = 0; t <= 185000; t += 1000) {
-        const speed = t < 65000 ? 2.8 : t < 125000 ? 3.4 : 0;
+        const speed = t < 69000 ? 2.8 : t < 129000 ? 3.4 : 0;
         track.push([t, d, 12.97 + d * M_LAT, 77.59]);
         d += speed;
     }
@@ -101,6 +102,17 @@ function straightTrack(totalM, speed = 4, stopAt = null, stopMs = 0, lng = 77.59
     const slow = RA.guidedReport(run, guided, 280);
     assert(slow.rows[1].status === "slow", "Same run with a 4:40 5K pace: the hard bit was too slow");
     assert(RA.segmentTarget({ type: "run", duration: 4, intensity: "90-95% HRmax" }).range[0] === 0.95, "Longer hard reps: around 5K-10K pace");
+    // A 30 s walk straight after a burst: the burst runs on for 4 s after the cue
+    const bw = { segments: [{ type: "stride", duration: 0.25, label: "Burst" }, { type: "walk", duration: 0.5 }, { type: "run", duration: 1, intensity: "Easy" }] };
+    const wt = [];
+    let wd = 0;
+    for (let t = 0; t <= 115000; t += 1000) {
+        wt.push([t, wd, 12.97 + wd * M_LAT, 77.59]);
+        wd += t < 9000 ? 2.5 : t < 24000 ? 4.2 : t < 54000 ? 1.5 : 2.5;
+    }
+    const walked = RA.guidedReport({ time: 115, distance: wd, track: wt }, bw, 300);
+    assert(walked.rows[1].status === "ok", `Walk after a burst: judged from when you slowed (${Math.round(walked.rows[1].paceSec)} s/km)`);
+    assert(Math.abs(walked.rows[0].paceSec - 1000 / 4.2) < 3, "The burst: timed from when you got going");
     const cut = RA.guidedReport({ time: 90, distance: 250, track: track.filter(p => p[0] <= 90000) }, guided, 300);
     assert(cut.rows[1].partial && cut.rows[2].status === "skipped", "Stopped early: partial and skipped segments");
     assert(RA.segmentTarget({ type: "run", intensity: "Comfortably hard — short phrases only" }).kind === "tempo"

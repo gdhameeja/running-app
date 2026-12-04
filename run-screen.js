@@ -275,7 +275,7 @@ function displayRunSummary(run) {
                 : `${ordinal(r.rank)} of ${n} on ${escapeHtml(r.route.name)} (best ${formatTime(Math.round(r.route.ranked.entries[0].timeMs / 1000))})`);
         }
         if (run.guided) {
-            const rep = RunAnalysis.guidedReport(run, run.guided, RunAnalysis.fiveKPace(runs, run.startTime));
+            const rep = RunAnalysis.guidedReport(run, run.guided, RunAnalysis.fiveKOnDay(runs, run));
             if (rep && rep.judged) lines.push(`Workout: ${rep.onTarget} of ${rep.judged} segments on target.`);
         }
         const tune = TuneInPlanner.result(run);

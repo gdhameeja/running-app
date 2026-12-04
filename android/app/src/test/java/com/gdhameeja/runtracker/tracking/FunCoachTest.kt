@@ -24,19 +24,79 @@ class FunCoachTest {
         return Triple(said, t0 + ms, d)
     }
 
+    /**
+     * A timeline: each part is (segment that starts with it or null, how long, pace s/km).
+     * Ticks every 500 ms like the engine; returns everything said, in order.
+     */
+    private fun FunCoach.ride(vararg parts: Triple<Int?, Long, Double>): Pair<List<String>, Pair<Long, Double>> {
+        val said = mutableListOf<String>()
+        var t = 0L
+        var d = 0.0
+        for ((index, ms, pace) in parts) {
+            if (index != null) startSegment(index, t, d).let { said += it.first + it.second }
+            val end = t + ms
+            while (t < end) {
+                t += 500
+                d += 500 / pace
+                said += tick(t, d)
+            }
+        }
+        return said to (t to d)
+    }
+
+    /** A burst as you run it: 4 s at your jog while the cue is said, then [pace] for its length, carried 4 s into the walk. */
+    private fun burst(index: Int, pace: Double, jog: Double = 400.0, len: Long = 20_000) = arrayOf(
+        Triple(index, 4_000L, jog), Triple(null, len - 4_000, pace),
+        Triple(index + 1, 4_000L, pace), Triple(null, 56_000L, jog),
+    )
+
     @Test
     fun burstsAnswerBack() {
         val c = FunCoach(listOf(game("burst", 20), easy, game("burst", 20), easy, game("burst", 20), easy), FunRef(bestBurst = 240.0))
-        var r = c.leg(0, 0, 0.0, 20_000, 250.0)
-        r = c.leg(1, r.second, r.third, 60_000, 400.0)
-        assertEquals("4 10 per kilometre. Nice.", r.first[0])
-        r = c.leg(2, r.second, r.third, 20_000, 245.0)
-        r = c.leg(3, r.second, r.third, 60_000, 400.0)
-        assertEquals("4 oh 5 per kilometre. 5 seconds quicker than the last one!", r.first[0])
-        r = c.leg(4, r.second, r.third, 20_000, 235.0)
-        val end = c.finish(r.second, r.third)
-        assertEquals("3 55 per kilometre. Your quickest burst this month!", end[0])
-        assertEquals(3, c.results.bursts.size)
+        val (said, _) = c.ride(*burst(0, 250.0), *burst(2, 245.0), *burst(4, 235.0))
+        assertEquals(listOf(
+            "4 10 per kilometre. Nice.",
+            "4 oh 5 per kilometre. 5 seconds quicker than the last one!",
+            "3 55 per kilometre. Your quickest burst this month!",
+        ), said)
+        assertEquals(listOf(0, 2, 4), c.results.bursts.map { it.first })
+        assertEquals(235.0, c.results.bursts[2].second, 0.6)
+    }
+
+    @Test
+    fun burstTimedFromGoNotFromTheCue() {
+        // Your Treasure Hunt: 4 s of jog at 7:15 while the cue is said, then about 4:15
+        val c = FunCoach(listOf(game("burst", 15), easy))
+        val (said, _) = c.ride(*burst(0, 255.0, jog = 435.0, len = 15_000))
+        assertEquals("4 15 per kilometre. Nice.", said.single())
+        // Timed from the cue, the jog would have counted: about 4:40
+        val fromCue = 15_000.0 / (4_000 / 435.0 + 11_000 / 255.0)
+        assertTrue(fromCue > 275)
+    }
+
+    @Test
+    fun burstResultComesInTheWalk() {
+        val c = FunCoach(listOf(game("burst", 20), easy))
+        val first = c.startSegment(0, 0, 0.0)
+        assertTrue(first.first.isEmpty())
+        var d = 0.0
+        var t = 0L
+        while (t < 20_000) { t += 500; d += 500 / 250.0; assertTrue(c.tick(t, d).isEmpty()) }
+        // The walk starts: nothing yet, then the result 4 s in
+        assertTrue(c.startSegment(1, t, d).first.isEmpty())
+        val heard = mutableListOf<Pair<Long, String>>()
+        while (t < 30_000) { t += 500; d += 500 / 250.0; c.tick(t, d).forEach { heard += t to it } }
+        assertEquals(24_000L, heard.single().first)
+    }
+
+    @Test
+    fun runEndsBeforeABurstIsTimed() {
+        // The run ends 2 s after the last burst: it's timed up to there
+        val c = FunCoach(listOf(game("burst", 20)))
+        val (said, end) = c.ride(Triple(0, 4_000L, 400.0), Triple(null, 16_000L, 240.0))
+        assertTrue(said.isEmpty())
+        val last = c.finish(end.first + 2_000, end.second + 2_000 / 240.0)
+        assertEquals("4 minutes per kilometre. Nice.", last.single())
     }
 
     @Test
@@ -74,18 +134,20 @@ class FunCoachTest {
 
     @Test
     fun photoFinish() {
+        // Timed from 4 s in, when you're going: 4 s of jog, then 16 s at 4:00
         val c = FunCoach(listOf(game("finish", 20)))
-        c.startSegment(0, 0, 0.0)
-        assertEquals("Photo finish: 4 minutes per kilometre.", c.finish(20_000, 83.333333)[0])
+        val (_, end) = c.ride(Triple(0, 4_000L, 400.0), Triple(null, 16_000L, 240.0))
+        assertEquals("Photo finish: 4 minutes per kilometre.", c.finish(end.first, end.second)[0])
         val again = FunCoach(listOf(game("finish", 20)), FunRef(bestFinish = 250.0))
-        again.startSegment(0, 0, 0.0)
-        assertEquals("Photo finish: 4 minutes per kilometre. Your best finish yet!", again.finish(20_000, 83.333333)[0])
+        val (_, e2) = again.ride(Triple(0, 4_000L, 400.0), Triple(null, 16_000L, 240.0))
+        assertEquals("Photo finish: 4 minutes per kilometre. Your best finish yet!", again.finish(e2.first, e2.second)[0])
     }
 
     @Test
     fun tooShortForGps() {
         val c = FunCoach(listOf(game("burst", 20)))
-        c.startSegment(0, 0, 0.0)
-        assertTrue(c.finish(20_000, 10.0).isEmpty())
+        val (said, end) = c.ride(Triple(0, 20_000L, 2_000.0))
+        assertTrue(said.isEmpty() && c.finish(end.first, end.second).isEmpty())
+        assertTrue(c.results.bursts.isEmpty())
     }
 }

@@ -210,8 +210,10 @@ sample); the run config carries it as `tones`.
 - **Spoken ghost updates** (every 250 m, at most every 30 s, never next to a
   km announcement, and at once on an overtake) run in `RunEngine.ghostCue`, so
   they work with the screen locked.
-- **Workout targets** are pace ranges scaled from your predicted 5K pace
-  (Riegel, best run of 1.5 km+ in the last 120 days); see `segmentTarget`.
+- **Workout targets** are pace ranges scaled from your 5K that day
+  (`RunAnalysis.fiveKOnDay`: flat and cool, slowed for that run's heat once);
+  see `segmentTarget`. `guidedReport` measures each part from 4 s after its cue
+  to 4 s after the next, since you change pace a few seconds after a cue.
 - **The training plan's paces and the fitness age** start from your 5K as if
   flat and cool (`RunAnalysis.fiveKFlat`: from the speed curve, else your best
   whole run), so heat and hills don't count against your fitness; the plan adds
@@ -249,9 +251,12 @@ ghosts, the pace chart, weekly volume) skips records with an `activity`.
 ## Fun Run games
 
 Fun Run segments can carry a `game` ("burst", "finish", "chase", "steps", with a
-`chaser` for chases). `FunCoach` (coach.js, and FunCoach.kt in the service) times
-bursts and the photo finish against your earlier Fun Runs (`fun` in the run config,
-from `funRef`), runs the chase gap, counts quick-feet steps, and queues vibrations.
+`chaser` for chases). `FunCoach.kt` in the service times bursts and the photo finish
+against your earlier Fun Runs (`fun` in the run config, from `funRef`), runs the
+chase gap, counts quick-feet steps, and queues vibrations. Bursts and the finish are
+timed from 4 s after the cue starts (`GO_DELAY_MS`): you only get going around
+"Go!", and on real runs speed held about 4 s past the walk cue, so a burst's
+window moves 4 s later and its pace is said 4 s into the walk.
 What it measured is saved as `funResults` on the run. Every week's third session is an
 Agent Runner episode; `adaptFunRun` changes a session for heat, rain and dark, and
 "Surprise me" (`mysteryFunRun`, course id `fun-mystery`) hides what's next.

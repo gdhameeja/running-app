@@ -443,6 +443,13 @@ const RunAnalysis = (() => {
         return best / 5;
     }
 
+    // Your 5K pace (s/km) for judging a run: flat and cool from the runs before it,
+    // slowed by that run's heat once. Null without runs to go on.
+    function fiveKOnDay(runs, run) {
+        const p = fiveKFlat(runs, run.startTime);
+        return p ? p * (1 + heatSlowdown(run.weather)) : null;
+    }
+
     // VO2max from your predicted 5K on a flat route on a cool day (fiveKFlat), by
     // Daniels and Gilbert's formula: the oxygen cost of that speed over the share
     // of VO2max a runner can hold for that long. Heat and hills slow you without
@@ -513,6 +520,10 @@ const RunAnalysis = (() => {
 
     // How each segment of a guided session went. `guided.segments` as in
     // courses.js (duration in minutes); the trackers count down 5 s first.
+    // Each part is measured REPORT_LAG_MS late: you change pace a few seconds
+    // after the cue (it's still being said), so a 30 s walk after a burst would
+    // otherwise carry the burst. The run's end stays the end.
+    const REPORT_LAG_MS = 4000;
     function guidedReport(run, guided, p5) {
         const ts = seriesForRun(run);
         if (!ts || !guided || !guided.segments) return null;
@@ -526,8 +537,9 @@ const RunAnalysis = (() => {
             if (start >= total - 1000) { row.status = "skipped"; return row; }
             const stop = Math.min(end, total);
             row.partial = stop < end;
-            row.distance = distanceAtTime(ts, stop) - distanceAtTime(ts, start);
-            row.paceSec = row.distance > 10 ? (stop - start) / 1000 / (row.distance / 1000) : null;
+            const from = Math.min(start + REPORT_LAG_MS, stop), to = Math.min(end + REPORT_LAG_MS, total);
+            row.distance = to > from ? distanceAtTime(ts, to) - distanceAtTime(ts, from) : 0;
+            row.paceSec = row.distance > 10 ? (to - from) / 1000 / (row.distance / 1000) : null;
             row.shortForGps = end - start < 30000;
             let lo = null, hi = null;
             if (target.absolute) [lo, hi] = target.absolute;
@@ -774,7 +786,7 @@ ${points.join("\n")}
         seriesFromTrack, seriesForRun, evenPaceSeries, distanceAtTime, timeAtDistance, pointAtDistance,
         sparseSeries, completeSeries, bestEffort, runBestEffort, sliceSeries, kmSplits, findStops, paceSegments, quantile, metres,
         routeSignature, coverage, sameRoute, groupRoutes, rankRoute,
-        MIN_PACE, toGpx, fiveKPace, fiveKFlat, fiveKFromRuns, speedCurve, normalSpeed, vo2max, fitnessAge, segmentTarget, guidedReport, parseDuration, formatDistance, trimRun,
+        MIN_PACE, toGpx, fiveKPace, fiveKFlat, fiveKOnDay, fiveKFromRuns, speedCurve, normalSpeed, vo2max, fitnessAge, segmentTarget, guidedReport, parseDuration, formatDistance, trimRun,
         minettiFactor, flatMetres, hillFactor, heatSlowdown, usualKmSplits, wallOffset, hrBetween, cadenceBetween,
     };
 })();

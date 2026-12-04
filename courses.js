@@ -459,7 +459,7 @@ function enduranceExpertSessions() {
 //    looking outward (Sturm et al. 2020) make effort feel easier.
 //  - Sessions finish gently with a celebration: how a session ends shapes how
 //    you remember it (Zenko, Ekkekakis & Ariely 2016).
-//  - It answers back (FunCoach in coach.js): every burst is timed and compared
+//  - It answers back (FunCoach.kt in the service): every burst is timed and compared
 //    with your best this month, a chase has something gaining on you until you
 //    get away, quick-feet games count your steps, and a photo finish is timed.
 //  - Every third session is an episode of a spy story that carries on next time.
