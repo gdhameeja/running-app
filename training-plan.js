@@ -18,7 +18,7 @@
 //
 // The plan is a record in the course progress store, so it syncs and backs up:
 //   { progressId: "training-plan", goal, runDays, gymDays, runWalk, raceDate,
-//     startedAt, p5, p5At, weeks: { "2026-11-09": { runDays, gymDays } }, sickUntil, remind }
+//     startedAt, p5 (5K pace, flat and cool), p5Basis: "flat", p5At, weeks: { "2026-11-09": { runDays, gymDays } }, sickUntil, remind }
 // Days are 0 (Monday) to 6 (Sunday).
 
 const TrainingPlan = (() => {
@@ -364,12 +364,18 @@ const TrainingPlan = (() => {
         return t - last >= WELCOME_BACK_DAYS * DAY;
     }
 
-    // Paces move only with your say-so: { faster | slower, p5, was } or null
+    // Paces move only with your say-so: { faster | slower, recount?, p5, was } or null.
+    // plan.p5 is your 5K on a flat route on a cool day (RunAnalysis.fiveKFlat; the
+    // day's heat is added on the day). Plans from before kept the 5K as run, heat
+    // and all (p5Basis unset): their first suggestion is to count it again.
     function paceSuggestion(plan, runs, now) {
         if (!plan.p5) return null;
         if (plan.p5SnoozeUntil && plan.p5SnoozeUntil > now) return null;
-        const current = ra().fiveKPace(runs, now);
+        const current = ra().fiveKFlat(runs, now);
         if (!current) return null;
+        if (plan.p5Basis !== "flat") {
+            return Math.abs(current / plan.p5 - 1) > 0.01 ? { recount: true, faster: current < plan.p5, slower: current > plan.p5, p5: current, was: plan.p5 } : null;
+        }
         const since = runs.filter(r => r.endTime && r.guided && r.guided.plan && r.guided.plan.role === "quality" && r.startTime > (plan.p5At || 0));
         if (current < plan.p5 * 0.98 && since.length >= 2) return { faster: true, p5: current, was: plan.p5 };
         if (current > plan.p5 * 1.05) return { slower: true, p5: current, was: plan.p5 };

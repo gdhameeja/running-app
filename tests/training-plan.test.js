@@ -110,13 +110,30 @@ const { assert, assertApprox, fakeRuns, sampleRun } = require("./helpers");
     assert(TP.streak(p0, [light], mon + DAY).done === 0, "Foot core doesn't count as a session");
 
     // Paces move only when you say so
-    const anchored = Object.assign({}, plan, { p5: 400, p5At: mon - 30 * DAY });
+    const anchored = Object.assign({}, plan, { p5: 400, p5Basis: "flat", p5At: mon - 30 * DAY });
     const quick = runs.concat([run(mon - DAY, 5, 25, { guided: { plan: { role: "quality" } } }), run(mon - 2 * DAY, 5, 25, { guided: { plan: { role: "quality" } } })]);
     const sug = TP.paceSuggestion(anchored, quick, mon);
     assert(sug && sug.faster && sug.p5 < 400, "Quicker runs: it offers quicker paces");
     assert(TP.dayPlan(Object.assign({}, anchored, { startedAt: mon - 7 * DAY }), thu, Object.assign(ctx(thu), { runs: quick, p5: anchored.p5 })).session.segments.some(s => s.pace >= 400), "...but uses the old ones until you agree");
     assert(TP.paceSuggestion(Object.assign({}, anchored, { p5SnoozeUntil: mon + DAY }), quick, mon) === null, "\"Not now\" waits");
     assert(TP.paceSuggestion(Object.assign({}, anchored, { p5At: mon }), quick, mon + DAY) === null, "Needs two harder sessions since the last change");
+
+    // A plan from before kept its 5K as run, in that day's heat: it offers to count again once
+    const hotRuns = runs.map(r => Object.assign({}, r, { weather: { feelsC: 38 } }));
+    const asRun = RunAnalysis.fiveKPace(hotRuns, mon), flat = RunAnalysis.fiveKFlat(hotRuns, mon);
+    assert(flat < asRun * 0.95, `Runs in 38°C: flat and cool is quicker than as run (${flat.toFixed(0)} vs ${asRun.toFixed(0)} s/km)`);
+    const oldPlan = Object.assign({}, plan, { p5: asRun, p5At: mon - DAY });
+    const re = TP.paceSuggestion(oldPlan, hotRuns, mon);
+    assert(re && re.recount && re.faster && Math.abs(re.p5 - flat) < 0.5, "An old plan: offers the recount without waiting for two sessions");
+    assert(TP.paceSuggestion(Object.assign({}, oldPlan, { p5: flat, p5Basis: "flat" }), hotRuns, mon) === null, "Once counted again: nothing to offer");
+    const flatPlan = Object.assign({}, oldPlan, { p5: flat, p5Basis: "flat" });
+    const qDay = [0, 1, 2, 3, 4, 5, 6].map(k => mon + k * DAY + 9 * 3600000)
+        .find(d => TP.dayPlan(flatPlan, d, Object.assign(ctx(d), { runs: hotRuns, p5: flat })).role === "quality");
+    const on = (feelsC) => TP.dayPlan(flatPlan, qDay, Object.assign(ctx(qDay), { runs: hotRuns, p5: flat, weather: { feelsC } }));
+    const paced = (d) => d.session.segments.filter(s => s.pace).map(s => s.pace);
+    const hotP = paced(on(38)), coolP = paced(on(15));
+    assert(qDay && on(38).notes.some(n => /8% easier for today's heat/.test(n)) && !on(15).notes.some(n => /heat/.test(n)) &&
+        hotP.every((p, i) => p >= coolP[i]), "The day's heat slows the quality paces, once (38°C: 8%)");
 
     // Reminders: the next planned session not yet done
     const r1 = TP.nextReminder(plan, { runs, now: mon + 8 * 3600000 });

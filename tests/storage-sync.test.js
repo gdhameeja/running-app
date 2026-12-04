@@ -123,6 +123,20 @@ async function testStorage() {
     assert((await Store.getRunById(unfinished.runId)).track.length === 30, "Upgrade: an unfinished run keeps its track for recovery");
     assert((await Store.getRunById(bare.runId)).distance === 2000, "Upgrade: a run with no GPS data is fine");
 
+    // Enrolments in courses the app no longer has are closed; the rest stay
+    const hadCourses = global.COURSES;
+    global.COURSES = [{ id: "fat-burn" }, { id: "fun-run" }];
+    for (const [id, courseId] of [["old-tune", "tune-in"], ["fb", "fat-burn"], ["fr", "fun-run"]]) await Store.saveRecord({ progressId: id, courseId, status: "active", updatedAt: 1 });
+    await Store.saveRecord({ progressId: "profile", sex: "male" });
+    const closed = await Store.closeGoneCourses();
+    assert(closed === 2 && (await Store.getRecord("old-tune")).status === "abandoned" && (await Store.getRecord("p")).status === "abandoned",
+        "The old Tune-In course (and any other gone course) is closed");
+    assert((await Store.getRecord("old-tune")).updatedAt > 1, "...as a change, so it syncs");
+    assert((await Store.getActiveCourses()).map(c => c.courseId).sort().join() === "fat-burn,fun-run" && (await Store.getRecord("profile")).sex === "male",
+        "Fat Burn and Fun Run carry on; other records are untouched");
+    assert(await Store.closeGoneCourses() === 0, "Nothing left to close the next time");
+    global.COURSES = hadCourses;
+
     // Writes
     await Store.patchRun(old.runId, { rpe: 7, note: "tired" });
     let r = await Store.getRunById(old.runId);

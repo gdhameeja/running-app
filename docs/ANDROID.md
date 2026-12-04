@@ -153,11 +153,11 @@ Fun Run games and bursts) and `role` plus `pace` (s/km; Tune-In). `RunEngine.tic
 **Tune-In** is not a course: the card on the Courses tab plans a run each
 time from your last 10 runs (it needs 5). The main set averages a few percent
 quicker than your usual pace, reached with pushes, surges, floats and
-recoveries, and capped by your predicted 5K pace. The step grows after a
+recoveries, and capped by your speed curve. The step grows after a
 Tune-In run you hit and shrinks after one you missed (`run.guided.tuneIn`
 keeps the plan). During the run, two missed parts in a row make the rest 4%
 gentler. Paces are capped by your speed curve: your second-best stretch of 2-45
-minutes across recent runs (as if flat and cool), so a part is never asked to
+minutes across recent runs (as if flat and cool; `RunAnalysis.speedCurve`), so a part is never asked to
 go quicker than you've run for that long; with under 3 GPS runs, by your
 predicted 5K. Every fifth Faster run is Intervals: 4-minute reps at the pace the curve gives for all the reps back to back
 with 3-minute jogs (2-5 reps, 6 when you lengthen it); `tuneIn.reps` holds the
@@ -212,6 +212,11 @@ sample); the run config carries it as `tones`.
   they work with the screen locked.
 - **Workout targets** are pace ranges scaled from your predicted 5K pace
   (Riegel, best run of 1.5 km+ in the last 120 days); see `segmentTarget`.
+- **The training plan's paces and the fitness age** start from your 5K as if
+  flat and cool (`RunAnalysis.fiveKFlat`: from the speed curve, else your best
+  whole run), so heat and hills don't count against your fitness; the plan adds
+  the day's heat on the day, once. Plans from before stored the 5K as run
+  (no `p5Basis`), and their first pace suggestion offers to count it again.
 
 ## Walks and gym sessions
 

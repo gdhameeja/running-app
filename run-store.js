@@ -265,6 +265,17 @@ function getActiveCourses() {
     });
 }
 
+// Enrolments still marked active for a course the app no longer has (the old
+// Tune-In course, before it became a card) are closed, the way "Abandon" does,
+// so the change syncs to your other phones. Resolves with how many.
+function closeGoneCourses() {
+    return new Promise((resolve, reject) => {
+        const req = db.transaction([RECORDS], "readonly").objectStore(RECORDS).index("status").getAll("active");
+        req.onsuccess = () => resolve(req.result.filter(p => p.courseId && !COURSES.some(c => c.id === p.courseId)));
+        req.onerror = (e) => reject(e.target.error);
+    }).then(gone => Promise.all(gone.map(p => saveRecord(Object.assign(p, { status: "abandoned" })))).then(() => gone.length));
+}
+
 function getCourseProgress(courseId) {
     return new Promise((resolve, reject) => {
         const req = db.transaction([RECORDS], "readonly").objectStore(RECORDS).index("courseId").getAll(courseId);
@@ -283,7 +294,7 @@ if (typeof module !== "undefined") {
     module.exports = {
         initDB, splitRun, deriveRun, exportableRun, saveRun, updateRun, storeRemoteRun, patchRun, saveLiveRun,
         getAllRuns, loadAllRuns, getRunById, forgetRun, deleteRun, getDeletedRuns,
-        RECORDS, getRecord, getRecordsFrom, saveRecord, getActiveCourses, getCourseProgress,
+        RECORDS, getRecord, getRecordsFrom, saveRecord, getActiveCourses, closeGoneCourses, getCourseProgress,
         database: () => db,
     };
 }

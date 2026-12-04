@@ -18,6 +18,7 @@ document.addEventListener("DOMContentLoaded", () => {
         .then(() => {
             checkForInterruptedRun();
             migrateRouteNames().catch(err => console.warn("Route names not moved:", err));
+            closeGoneCourses().then(n => { if (n) CloudSync.soon(); }).catch(err => console.warn("Old courses not closed:", err));
             if (!isRunLive()) Gym.init();
             WeekReport.init();
             Today.init();

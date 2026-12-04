@@ -53,7 +53,7 @@ const Today = (() => {
         return {
             runs, now: Date.now(), weather, signals: sig,
             feel: f.feel || f.suggested || "normal",
-            p5: (plan && plan.p5) || RunAnalysis.fiveKPace(runs, Date.now()),
+            p5: (plan && plan.p5) || RunAnalysis.fiveKFlat(runs, Date.now()),
         };
     }
 
@@ -89,7 +89,7 @@ const Today = (() => {
             if (!plan) { box.innerHTML = setupHtml(); bindSetup(box); return; }
             const ctx = context(runs, sig);
             // The paces start from your 5K now, then move only when you say so
-            if (!plan.p5 && ctx.p5) { plan.p5 = ctx.p5; plan.p5At = ctx.now; save(plan); }
+            if (!plan.p5 && ctx.p5) { plan.p5 = ctx.p5; plan.p5Basis = "flat"; plan.p5At = ctx.now; save(plan); }
             const monday = R().monday(ctx.now);
             const days = P().week(plan, monday, ctx);
             const paused = new Set();
@@ -178,7 +178,9 @@ const Today = (() => {
         }
         const sug = P().paceSuggestion(plan, runs, ctx.now);
         if (sug) {
-            parts.push(`<div class="today-banner">${sug.faster
+            parts.push(`<div class="today-banner">${sug.recount
+                ? `📈 The plan's paces came from whole runs in the heat, and then slowed again for the day's heat. Counted from your best stretches, as if flat and cool, your 5K is <b>${formatPace(sug.p5)} /km</b> (the plan uses ${formatPace(sug.was)}); a hot day still slows it on the day. Use the new paces?`
+                : sug.faster
                 ? `📈 Your runs put your 5K at <b>${formatPace(sug.p5)} /km</b>; the plan still uses ${formatPace(sug.was)}. Use the quicker paces?`
                 : `Your recent runs put your 5K at <b>${formatPace(sug.p5)} /km</b>, slower than the plan's ${formatPace(sug.was)}. Ease the paces?`}
                 <div class="sp-row"><button class="btn-small" id="today-pace-yes">Yes</button><button class="btn-small" id="today-pace-no">Not now</button></div></div>`);
@@ -251,7 +253,7 @@ const Today = (() => {
         on("today-better", () => { plan.sickUntil = null; save(plan).then(render); });
         on("today-pace-yes", () => {
             const s = P().paceSuggestion(plan, lastRuns, Date.now());
-            if (s) { plan.p5 = s.p5; plan.p5At = Date.now(); }
+            if (s) { plan.p5 = s.p5; plan.p5Basis = "flat"; plan.p5At = Date.now(); }
             save(plan).then(render).then(() => showToast("Paces updated.", 2000));
         });
         on("today-pace-no", () => { plan.p5SnoozeUntil = Date.now() + 14 * 86400000; save(plan).then(render); });

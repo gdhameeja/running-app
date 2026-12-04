@@ -339,6 +339,99 @@ const RunAnalysis = (() => {
     // ─── Fitness and the guided-run report ───────────────────────────────────
 
     // Predicted 5K pace (s/km) from your recent runs, via Riegel's formula.
+    // A run's speed (m/s) as if it were flat and cool
+    function normalSpeed(r) {
+        return r.distance * hillFactor(r) / r.time * (1 + heatSlowdown(r.weather));
+    }
+
+    // ─── Your speed curve: the quickest you've held each length of time ─────
+    // Whole runs include warm-ups and cool-downs, so the best stretch inside a run
+    // says more about what you can do. Each run's best 2, 4, 6, 10, 15, 20, 30
+    // and 45 minutes, counted as if flat and cool like the run around it. Each
+    // length takes your second-best run, so one GPS glitch or one run read as
+    // hillier than it was can't set it. A part of a given length is then capped
+    // at the best any nearby length predicts
+    // (Riegel's 1.06 between them). The idea of Smyth & Muniz-Pumares 2020 and
+    // Hunter et al. 2023: best efforts from training, not a test.
+    const CURVE_S = [120, 240, 360, 600, 900, 1200, 1800, 2700];
+    const CURVE_RUNS = 3;
+    const effortCache = new Map();
+
+    // { seconds: quickest pace (s/km) over any stretch that long } for one run, as if flat and cool
+    function bestEfforts(r) {
+        const key = `${r.runId}:${r.time}:${r.distance}`;
+        if (effortCache.has(key)) return effortCache.get(key);
+        const series = seriesForRun(r);
+        const out = {};
+        if (series && series.length > 10 && r.distance > 0 && r.time > 0) {
+            const flat = normalSpeed(r) / (r.distance / r.time);
+            const T = series[series.length - 1].time;
+            for (const d of CURVE_S) {
+                if (T < d * 1000) break;
+                let best = Infinity;
+                for (let t = 0; t + d * 1000 <= T; t += 2000) {
+                    const m = distanceAtTime(series, t + d * 1000) - distanceAtTime(series, t);
+                    const pace = m > 0 ? d / (m / 1000) : Infinity;
+                    if (pace >= MIN_PACE && pace < best) best = pace;
+                }
+                if (best < Infinity) out[d] = best / flat;
+            }
+        }
+        effortCache.set(key, out);
+        return out;
+    }
+
+    // pace(seconds): the quickest pace (s/km, flat and cool) your recent runs say you
+    // can hold that long, or null with fewer than 3 runs that have a GPS track
+    function speedCurve(runs, now = Date.now(), windowDays = 120) {
+        const recent = runs.filter(r => r.endTime && r.startTime < now && r.startTime > now - windowDays * 86400000 &&
+            !r.activity && r.distance >= 1000);
+        const all = {};
+        let used = 0;
+        for (const r of recent) {
+            const e = bestEfforts(r);
+            if (!Object.keys(e).length) continue;
+            used++;
+            for (const d in e) (all[d] = all[d] || []).push(e[d]);
+        }
+        if (used < CURVE_RUNS) return null;
+        const best = {};
+        for (const d in all) if (all[d].length >= 2) best[d] = all[d].sort((a, b) => a - b)[1];
+        const have = CURVE_S.filter(d => best[d]);
+        if (!have.length) return null;
+        return (seconds) => {
+            const t = Math.max(seconds, 120);
+            // From efforts within 3x either way; past them, from the longest
+            let near = have.filter(d => d >= t / 3 && d <= t * 3);
+            if (!near.length) near = [have[have.length - 1]];
+            const pace = Math.min(...near.map(d => best[d] * Math.pow(t / d, 0.06)));
+            // Under 2 minutes, as quick as the 2-minute best (30 s and less: 6% quicker)
+            return seconds <= 30 ? pace * 0.94 : pace;
+        };
+    }
+
+    // Predicted 5K pace (s/km) from your best whole run counted as if flat and cool
+    // (Riegel's 1.06; same runs as fiveKPace), or null
+    function fiveKFromRuns(runs, now = Date.now(), windowDays = 120) {
+        const ok = runs.filter(r => r.endTime && r.startTime < now && r.distance >= 1500 && r.time > 0 && !r.activity &&
+            r.time / (r.distance / 1000) >= MIN_PACE);
+        const recent = ok.filter(r => r.startTime > now - windowDays * 86400000);
+        const use = recent.length ? recent : ok;
+        if (!use.length) return null;
+        return Math.min(...use.map(r => r.distance / normalSpeed(r) * Math.pow(5000 / r.distance, 1.06))) / 5;
+    }
+
+    // Your 5K pace (s/km) on a flat route on a cool day: from your speed curve (the
+    // pace it gives for a run as long as that 5K would take), else from your best
+    // whole run. fiveKPace is the same as you ran it, in that day's heat and hills.
+    function fiveKFlat(runs, now = Date.now()) {
+        const curve = speedCurve(runs, now);
+        if (!curve) return fiveKFromRuns(runs, now);
+        let pace = 420;
+        for (let i = 0; i < 6; i++) pace = curve(pace * 5);
+        return pace;
+    }
+
     function fiveKPace(runs, beforeTime, windowDays = 120) {
         // Quicker than 2:30 /km is a car you forgot to stop for, not a run
         const done = runs.filter(r => r.endTime && r.startTime < beforeTime && r.distance >= 1500 && r.time > 0 && !r.activity &&
@@ -350,11 +443,13 @@ const RunAnalysis = (() => {
         return best / 5;
     }
 
-    // VO2max from your predicted 5K, by Daniels and Gilbert's formula: the oxygen
-    // cost of that speed over the share of VO2max a runner can hold for that long.
-    // Walks don't count; null without a run to go on.
+    // VO2max from your predicted 5K on a flat route on a cool day (fiveKFlat), by
+    // Daniels and Gilbert's formula: the oxygen cost of that speed over the share
+    // of VO2max a runner can hold for that long. Heat and hills slow you without
+    // making you less fit, so they're taken out. Walks don't count; null without
+    // a run to go on.
     function vo2max(runs, now = Date.now()) {
-        const p5 = fiveKPace(runs.filter(r => r.pace > 0 && r.pace <= 540), now);
+        const p5 = fiveKFlat(runs.filter(r => r.pace > 0 && r.pace <= 540), now);
         if (!p5) return null;
         const minutes = p5 * 5 / 60;
         const speed = 5000 / minutes;
@@ -679,7 +774,7 @@ ${points.join("\n")}
         seriesFromTrack, seriesForRun, evenPaceSeries, distanceAtTime, timeAtDistance, pointAtDistance,
         sparseSeries, completeSeries, bestEffort, runBestEffort, sliceSeries, kmSplits, findStops, paceSegments, quantile, metres,
         routeSignature, coverage, sameRoute, groupRoutes, rankRoute,
-        MIN_PACE, toGpx, fiveKPace, vo2max, fitnessAge, segmentTarget, guidedReport, parseDuration, formatDistance, trimRun,
+        MIN_PACE, toGpx, fiveKPace, fiveKFlat, fiveKFromRuns, speedCurve, normalSpeed, vo2max, fitnessAge, segmentTarget, guidedReport, parseDuration, formatDistance, trimRun,
         minettiFactor, flatMetres, hillFactor, heatSlowdown, usualKmSplits, wallOffset, hrBetween, cadenceBetween,
     };
 })();
