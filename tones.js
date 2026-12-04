@@ -1,29 +1,11 @@
-// tones.js — Short sounds before the voice, so you know what's coming with music
-// loud and the phone in a pocket: rising for a harder part, falling for a
-// recovery, two level notes for a steady part, a tick at each kilometre. No
-// vibration. Same rules as Tones.kt in the Android service (TonesTest.kt mirrors
-// the tests in tests.js). On by default; "Tones before voice cues" on the Run tab.
+// tones.js — The "Tones before voice cues" setting (Settings), on by default,
+// which the Android service reads at the start of each run (Tones.kt plays them
+// there: rising for a harder part, falling for a recovery, two level notes for
+// a steady part, a tick at each kilometre). Here only to play a sample when you
+// switch it on, with the same notes.
 
 const RunTones = (() => {
-    const WORK_ROLES = ["push", "surge", "hard", "tempo", "cruise", "race"];
-    const RECOVER_ROLES = ["recover", "float"];
-    const WORK_TYPES = ["sprint", "stride", "play"];
-    const RECOVER_TYPES = ["jog", "walk", "rest"];
     const KEY = "runTones";
-
-    // "work" | "steady" | "recover" for a guided segment
-    function forSegment(seg) {
-        if (seg.game === "burst" || seg.game === "chase") return "work";
-        if (seg.role) {
-            if (WORK_ROLES.includes(seg.role)) return "work";
-            if (RECOVER_ROLES.includes(seg.role) || RECOVER_TYPES.includes(seg.type)) return "recover";
-            return "steady";
-        }
-        if (WORK_TYPES.includes(seg.type)) return "work";
-        if (RECOVER_TYPES.includes(seg.type)) return "recover";
-        if (seg.type === "run" && /hard/i.test(seg.intensity || "")) return "work";
-        return "steady";
-    }
 
     // [Hz, ms] notes; 0 Hz is a gap
     const NOTES = {
@@ -47,7 +29,7 @@ const RunTones = (() => {
     }
 
     let ctx = null;
-    // Plays the tones (browser runs; the Android service plays its own). Ms until they end.
+    // Plays the tones (the sample in Settings). Ms until they end.
     function play(kinds) {
         if (!kinds.length || !enabled() || typeof window === "undefined") return 0;
         try {
@@ -76,7 +58,7 @@ const RunTones = (() => {
         } catch (e) { return 0; }
     }
 
-    return { forSegment, NOTES, durationMs, enabled, setEnabled, play };
+    return { NOTES, durationMs, enabled, setEnabled, play };
 })();
 
 if (typeof module !== "undefined") module.exports = RunTones;

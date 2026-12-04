@@ -175,9 +175,9 @@ const CloudSync = (() => {
         course_progress: {
             key: "progressId", column: "progress_id", watermark: "lastPushCp",
             ready: () => true,
-            list: () => getAll("courseProgress"),
+            list: () => getAll(RECORDS),
             full: r => Promise.resolve(r),
-            store: row => putRaw("courseProgress", row),
+            store: row => putRaw(RECORDS, row),
         },
     };
 
@@ -198,7 +198,7 @@ const CloudSync = (() => {
         const since = pushedUpTo(t);
         return t.list().then(all => {
             const changed = all.filter(r => t.ready(r) && stamp(r) > since && pulled.get(String(r[t.key])) !== stamp(r) &&
-                !(isRunLive() && r.runId === currentRunId))
+                !(isRunLive() && r.runId === currentRun.id))
                 .sort((a, b) => stamp(a) - stamp(b));
             let chain = Promise.resolve(0);
             for (let i = 0; i < changed.length; i += PUSH_CHUNK) {
@@ -247,7 +247,7 @@ const CloudSync = (() => {
                 return t.list().then(local => {
                     const mine = new Map(local.map(r => [String(r[t.key]), stamp(r)]));
                     const want = rows.filter(r => !(mine.get(String(r[t.column])) >= r.client_updated_at) &&
-                        !(table === "runs" && isRunLive() && Number(r.run_id) === currentRunId))
+                        !(table === "runs" && isRunLive() && Number(r.run_id) === currentRun.id))
                         .map(r => r[t.column]);
                     let chain = Promise.resolve();
                     for (let i = 0; i < want.length; i += FETCH_CHUNK) {
@@ -353,7 +353,7 @@ const CloudSync = (() => {
 
     // One run at a time: the whole history in memory at once could be too much for the phone
     function exportJson() {
-        return Promise.all([getAllRuns(), getAll("courseProgress")]).then(([runs, courseProgress]) => {
+        return Promise.all([getAllRuns(), getAll(RECORDS)]).then(([runs, courseProgress]) => {
             const name = `run-tracker-backup-${new Date().toISOString().slice(0, 10)}.json`;
             const head = JSON.stringify({ app: "run-tracker", format: 1, exportedAt: new Date().toISOString() }).slice(0, -1);
             return fileWriter(name, runs.length).then(out => {
@@ -377,7 +377,7 @@ const CloudSync = (() => {
     function importJson(text) {
         const data = JSON.parse(text);
         if (!data || data.app !== "run-tracker" || !Array.isArray(data.runs)) throw new Error("Not a Run Tracker backup");
-        return Promise.all([TABLES.runs.list(), getAll("courseProgress")]).then(([runs, cps]) => {
+        return Promise.all([TABLES.runs.list(), getAll(RECORDS)]).then(([runs, cps]) => {
             // `runs` includes the ones you deleted, so an old backup doesn't bring them back
             const newer = (list, key) => {
                 const have = new Map(list.map(r => [r[key], stamp(r)]));
@@ -385,7 +385,7 @@ const CloudSync = (() => {
             };
             const addRuns = data.runs.filter(newer(runs, "runId"));
             const addCps = (data.courseProgress || []).filter(newer(cps, "progressId"));
-            return Promise.all([...addRuns.map(storeRemoteRun), ...addCps.map(c => putRaw("courseProgress", c))]).then(() => {
+            return Promise.all([...addRuns.map(storeRemoteRun), ...addCps.map(c => putRaw(RECORDS, c))]).then(() => {
                 // Push everything again on the next sync, so the cloud has what came in
                 if (addRuns.length || addCps.length) { save(forgetWatermarks()); soon(); }
                 renderHomeRecent();
@@ -409,15 +409,13 @@ const CloudSync = (() => {
                 const apk = (rel.assets || []).find(a => /\.apk$/.test(a.name));
                 latestRelease = apk && code > app.versionCode
                     ? { name: rel.name || rel.tag_name, url: apk.browser_download_url, notes: rel.body || "" } : null;
-                if (latestRelease && !force) showToast(`Update available: ${latestRelease.name}. See History → Backup & updates.`, 5000);
+                if (latestRelease && !force) showToast(`Update available: ${latestRelease.name}. See Settings (the gear, top right).`, 5000);
                 renderPanel();
                 return latestRelease;
             });
     }
 
-    // ─── Panel (History tab) ─────────────────────────────────────────────────
-
-    let panelOpen = false;
+    // ─── Panel (Settings page, settings-ui.js) ────────────────────────────────
 
     function ago(t) {
         const s = Math.round((Date.now() - t) / 1000);
@@ -457,10 +455,11 @@ const CloudSync = (() => {
                 <p class="sp-note">Signed in as <b>${escapeHtml(c.email || "")}</b>. Each run syncs when it finishes; anything missed catches up within 12 hours.</p>
                 <div class="sp-row"><button class="btn-small" id="sp-sync">Sync now</button><button class="btn-small" id="sp-signout">Sign out</button></div>`;
         }
+        if (typeof Settings !== "undefined") Settings.setUpdateDot(!!latestRelease);
         el.innerHTML = `
-            <details class="sync-panel" ${panelOpen ? "open" : ""}>
-                <summary><span class="material-icons">${icon}</span><span class="sp-status">${escapeHtml(text)}</span>${latestRelease ? '<span class="sp-dot">update</span>' : ""}</summary>
+            <div class="sync-panel">
                 <h4>Cloud backup</h4>
+                <p class="sp-state"><span class="material-icons">${icon}</span><span class="sp-status">${escapeHtml(text)}</span></p>
                 ${account}
                 <h4>Backup file</h4>
                 <p class="sp-note">Everything in one JSON file, in case the cloud is ever unavailable. Import adds what's missing; it never deletes.</p>
@@ -469,7 +468,7 @@ const CloudSync = (() => {
                 ${NativeTracker.available ? watchHtml() : ""}
                 ${NativeTracker.available ? `<h4>App</h4>${update || '<p class="sp-note" id="sp-version"></p>'}
                     <div class="sp-row"><button class="btn-small" id="sp-check-update">Check for updates</button></div>` : ""}
-            </details>`;
+            </div>`;
         bindPanel(el);
     }
 
@@ -487,7 +486,6 @@ const CloudSync = (() => {
 
     function bindPanel(el) {
         const $ = (id) => el.querySelector("#" + id);
-        el.querySelector("details").addEventListener("toggle", e => { panelOpen = e.target.open; });
         const withBusy = (btn, work) => {
             btn.disabled = true;
             Promise.resolve().then(work).catch(err => showToast(err.message || String(err), 4000)).finally(() => renderPanel());
@@ -549,7 +547,7 @@ const CloudSync = (() => {
 
 if (typeof module !== "undefined") module.exports = CloudSync;
 else document.addEventListener("DOMContentLoaded", () => {
-    // After script.js has opened the database
+    // After script.js has opened the database (run-store.js)
     const wait = setInterval(() => {
         if (!db) return;
         clearInterval(wait);

@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Mirrors the Fun Run game tests in tests.js, so coach.js and FunCoach agree.
 class FunCoachTest {
 
     private fun game(kind: String, seconds: Int, chaser: String? = null) =

@@ -1,5 +1,5 @@
 // ghost-race.js — Choosing a ghost: your PBs, a target time, any past run, or
-// your best on a route you've run before. The race itself is in script.js.
+// your best on a route you've run before. The race itself: run-tracker.js and run-screen.js.
 //
 // A ghost "spec" is small and saved with the run:
 //   { type: "run",  runId, targetM, label }   replay that run over targetM metres
@@ -98,15 +98,6 @@ function routeFor(routes, runId) {
         if (i >= 0) return { route, rank: i + 1 };
     }
     return null;
-}
-
-function ordinal(n) {
-    const s = ["th", "st", "nd", "rd"], v = n % 100;
-    return n + (s[(v - 20) % 10] || s[v] || s[0]);
-}
-
-function escapeHtml(text) {
-    return String(text).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
 function shortDate(t) {

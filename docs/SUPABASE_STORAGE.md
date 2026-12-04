@@ -8,7 +8,7 @@ breaks in a hurry.
 - **The app never depends on Supabase to work.** Every run lives on the phone
   first (IndexedDB). If Supabase is full, paused or gone, you can still run,
   track, race ghosts and see your history. The only thing that stops is the
-  cloud copy, and the History tab says "Sync failed".
+  cloud copy, and Settings (the gear) says "Sync failed".
 - **The numbers:** the free plan has a 500 MB database. A run with everything
   we record takes about 0.5 MB per hour. At ~4 runs of 20 minutes a week,
   that's about **40 MB a year: 10+ years** before it's full. Even an hour every

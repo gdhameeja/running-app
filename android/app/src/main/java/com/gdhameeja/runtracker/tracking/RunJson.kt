@@ -3,8 +3,8 @@ package com.gdhameeja.runtracker.tracking
 import org.json.JSONArray
 import org.json.JSONObject
 
-// JSON shapes shared with native-tracker.js. Field names match the run records
-// that script.js stores in IndexedDB so the web layer can save them as-is.
+// JSON shapes shared with the web layer (run-tracker.js). Field names match the
+// run records in IndexedDB (run-store.js) so the web layer can save them as-is.
 object RunJson {
 
     fun parseConfig(json: JSONObject): RunConfig = RunConfig(
@@ -261,7 +261,7 @@ object RunJson {
         return e
     }
 
-    /** `[timeMs, distanceM, lat, lng, speed|null, bearing|null, altitude|null]`, rounded to keep runs small (same as script.js). */
+    /** `[timeMs, distanceM, lat, lng, speed|null, bearing|null, altitude|null]`, rounded to keep runs small. */
     fun trackPoint(p: TrackPoint): JSONArray = JSONArray()
         .put(p.time)
         .put(round(p.distance, 10.0))
@@ -271,7 +271,7 @@ object RunJson {
         .put(p.bearing?.let { round(it, 10.0) } ?: JSONObject.NULL)
         .put(p.altitude?.let { round(it, 10.0) } ?: JSONObject.NULL)
 
-    /** `[timeMs, lat, lng, accuracy|null, altitude|null, speed|null, bearing|null]` (same as script.js). */
+    /** `[timeMs, lat, lng, accuracy|null, altitude|null, speed|null, bearing|null]`. */
     fun rawFix(f: RawFix): JSONArray = JSONArray()
         .put(f.time)
         .put(round(f.lat, 1e7))

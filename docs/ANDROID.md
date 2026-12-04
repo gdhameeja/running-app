@@ -1,21 +1,25 @@
 # Android app
 
-The Android app is the same web UI wrapped with Capacitor, plus a native
-foreground service that owns the run so it keeps going with the screen locked.
+The Android app is the web UI wrapped with Capacitor, plus a native foreground
+service that owns the run so it keeps going with the screen locked. Runs are
+tracked only there: in a plain browser everything else works, and Start says
+that runs need the app.
 
 ## How it fits together
 
 | Piece | Where | Job |
 |---|---|---|
-| Web UI | `index.html`, `script.js`, `courses.js`, `performance.js`, `stats.js` + `stats-ui.js` (the Stats tab) | Screens, map, charts, IndexedDB storage. Unchanged in the browser. |
-| Bridge | `native-tracker.js` | In the app, starts/pauses/stops the service, mirrors its state into the UI, saves finished runs. |
+| Web UI | `index.html` (loads every script; the build copies what it loads), `script.js` (start-up, tabs), `run-screen.js`, `history-ui.js`, `tunein-ui.js`, `courses-ui.js`, `stats-ui.js`, `settings-ui.js`, … | Screens, map, charts. `util.js` has the shared helpers. |
+| Storage | `run-store.js` | IndexedDB: runs, and every other record (course progress, plan, profile, weekly reports) through `getRecord` / `saveRecord`. |
+| The run | `run-tracker.js` | Starts/pauses/stops the service, mirrors what it reports into `currentRun` (the one place run state lives), saves finished runs. |
+| Bridge | `native-tracker.js` | The `RunTracker` plugin's calls, as `NativeTracker`. |
 | Plugin | `android/.../tracking/RunTrackerPlugin.kt` | Capacitor plugin `RunTracker` (start, pause, resume, stop, getState, clear, speak, rate). |
 | Service | `android/.../tracking/RunTrackerService.kt` | Foreground service: GPS, wake lock, notification (Pause/Finish; during a Tune-In run, the pace to aim for and yours), TTS, snapshot to disk every 10 s. |
-| GPS filter | `gps-filter.js`, `GpsFilter` in `RunEngine.kt` | Constant-velocity Kalman filter in metres, using the receiver's Doppler speed and bearing; keeps jitter out of distance. |
-| Tune-In | `coach.js`, `PaceCoach.kt` | Plans a run from your recent runs (`TuneInPlanner`, web only) and coaches its paces live (`PaceCoach`, in both). |
+| GPS filter | `GpsFilter` in `RunEngine.kt` | Constant-velocity Kalman filter in metres, using the receiver's Doppler speed and bearing; keeps jitter out of distance. |
+| Tune-In | `coach.js`, `PaceCoach.kt` | Plans a run from your recent runs (`TuneInPlanner`, web) and coaches its paces live (`PaceCoach.kt`). |
 | Backup and updates | `sync.js` | Supabase sync, JSON export/import, update check against GitHub Releases. See [CLOUD_SYNC.md](CLOUD_SYNC.md). |
 | AR sensors | `android/.../tracking/ArSensors.kt` | Rotation-vector stream, magnetic declination and rear-camera optics for the AR ghost view. |
-| Engine | `android/.../tracking/RunEngine.kt` | Pure Kotlin port of the tracking logic (filtering, gaps, splits, guided segments, ghost race). Unit tested. |
+| Engine | `android/.../tracking/RunEngine.kt` | Pure Kotlin tracking logic (filtering, gaps, splits, guided segments, ghost race, GPS warnings). The only copy; unit tested. |
 
 If the app is killed mid-run, the snapshot on disk comes back as an interrupted
 run on the next launch. A run that finished while the app was closed (a guided
@@ -80,9 +84,8 @@ drawn where it would be (`ar-ghost.js`, geometry in `ar-math.js`).
 
 Besides `timeSeries` (a point every 100 m and every minute), each run stores
 `track`: one entry per accepted GPS fix,
-`[movingMs, distanceM, lat, lng, speedMps|null, bearingDeg|null]`, rounded the
-same way in `script.js` (`addTrackPoint`) and `RunJson.trackPoint` (~110 KB per
-hour). A ghost race against a run with a track replays its exact path and
+`[movingMs, distanceM, lat, lng, speedMps|null, bearingDeg|null]`, rounded by
+`RunJson.trackPoint` (~110 KB per hour). A ghost race against a run with a track replays its exact path and
 pacing; older runs fall back to the 100 m splits. Speed and bearing come from
 the GPS receiver itself and give the AR view an instant direction of travel.
 
@@ -144,11 +147,8 @@ which Health Connect needs.
 ## Courses with scripted and coached segments
 
 Guided segments can carry `label` and `say` (their own name and spoken words;
-Fun Run games and bursts) and `role` plus `pace` (s/km; Tune-In). Both the web
-runner in `script.js` and `RunEngine.tickGuided` honour them; for paced
-segments the coach speaks the announcement. `PaceCoach` in `coach.js` and
-`PaceCoach.kt` must stay in step (`tests.js` and `PaceCoachTest.kt` test the
-same cases).
+Fun Run games and bursts) and `role` plus `pace` (s/km; Tune-In). `RunEngine.tickGuided` honours them; for paced segments the coach
+(`PaceCoach.kt`) speaks the announcement.
 
 **Tune-In** is not a course: the card on the Courses tab plans a run each
 time from your last 10 runs (it needs 5). The main set averages a few percent
@@ -161,16 +161,16 @@ gentler.
 **Tones.** Before a kilometre announcement and at each guided segment change, a short
 tone plays and the voice waits for it: rising for a harder part, falling for a
 recovery or walk, two level notes for steady running, a tick at each kilometre.
-`Tones.kt` (played by `TonePlayer` in the service, after `Speaker.pause` has ducked
-the music) and `tones.js` (web runs) share the rules; `TonesTest.kt` and `tests.js`
-check the same cases. No vibration. "Tones before voice cues" on the Run tab turns
-them off; the run config carries it as `tones`.
+`Tones.kt` has the rules (played by `TonePlayer` in the service, after
+`Speaker.pause` has ducked the music; `TonesTest.kt`). No vibration. "Tones before
+voice cues" in Settings turns them off (`tones.js` keeps the setting and plays a
+sample); the run config carries it as `tones`.
 
 ## Ghost races, routes and run details
 
 | Piece | Where |
 |---|---|
-| Analysis (pure, tested in `tests.js`): splits, stops, pace colours, route matching, spoken ghost cues, guided-run report | `analysis.js` |
+| Analysis (pure, tested in `tests/`): splits, stops, pace colours, route matching, guided-run report | `analysis.js` |
 | Ghost Race tab: PBs, target time, past runs, route leaderboards | `ghost-race.js` |
 | Run detail page: pace map, splits, stops, replay vs the ghost, workout report | `run-detail.js` |
 
@@ -178,9 +178,8 @@ them off; the run config carries it as `tones`.
   length (within 12%), and 85% of each route within 40 m of the other, in the
   same order. Ranking uses each run's time over the shortest run's distance.
 - **Spoken ghost updates** (every 250 m, at most every 30 s, never next to a
-  km announcement, and at once on an overtake) run in `RunEngine.ghostCue` on
-  Android so they work with the screen locked, and in `RunAnalysis.ghostCue`
-  in the browser. Keep the two in step.
+  km announcement, and at once on an overtake) run in `RunEngine.ghostCue`, so
+  they work with the screen locked.
 - **Workout targets** are pace ranges scaled from your predicted 5K pace
   (Riegel, best run of 1.5 km+ in the last 120 days); see `segmentTarget`.
 
@@ -246,8 +245,7 @@ Shoes (`shoes` record) give each run a `shoe`; run details can change it or expo
 During a run the service says "GPS signal lost" after 30 s with no fix good
 enough to count (60 s at the start), repeats it every 5 minutes, and says "GPS
 is back" when it returns. Switching location off is announced at once. The run
-screen and the notification show it too. Same rules for web runs (`GpsWatch` in
-`gps-filter.js`, `gpsCue` in `RunEngine.kt`).
+screen and the notification show it too. (`gpsCue` in `RunEngine.kt`.)
 
 If Android kills the app mid-run, the service's last snapshot (every 10 s, with
 `engine` state) and the run's config (`active_run_config.json`) are still on

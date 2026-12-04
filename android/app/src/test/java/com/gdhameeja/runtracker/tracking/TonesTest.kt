@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Mirrors the RunTones tests in tests.js, so tones.js and Tones agree.
 class TonesTest {
 
     private val t0 = 1_700_000_000_000L

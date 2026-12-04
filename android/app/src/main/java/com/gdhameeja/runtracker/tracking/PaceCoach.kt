@@ -3,8 +3,8 @@ package com.gdhameeja.runtracker.tracking
 import kotlin.math.roundToInt
 
 /**
- * The live half of a Tune-In run, same logic as PaceCoach in coach.js (the
- * plan itself is made in the web layer before the run). Each segment has a
+ * The live half of a Tune-In run (the plan itself is made by TuneInPlanner in
+ * coach.js before the run). Each segment has a
  * role and a target pace; the coach announces it, checks your pace over the
  * last 20 s every 40 s in steady parts of a minute or more, and after two
  * missed parts in a row makes the rest of the run 4% gentler (at most twice).

@@ -22,6 +22,7 @@
             <button class="tab" data-tab="courses">Courses</button>
             <button class="tab" data-tab="ghost">Race</button>
             <button class="tab" data-tab="stats">Stats</button>
+            <button id="open-settings" class="tab-gear" aria-label="Settings"><span class="material-icons">settings</span><span id="settings-dot" class="gear-dot" style="display:none;"></span></button>
         </div>
 
         <!-- Shown on every tab while a run is minimised -->
@@ -41,14 +42,12 @@
                 <button id="start-walk"><span class="material-icons">directions_walk</span> <span class="btn-label">Walk</span></button>
                 <button id="open-gym"><span class="material-icons">fitness_center</span> <span class="btn-label">Gym</span></button>
             </div>
-            <label class="home-tones"><input type="checkbox" id="run-tones"> Tones before voice cues (km, harder, easier)</label>
             <div id="home-report"></div>
             <div id="home-recent"></div>
         </div>
 
         <!-- ═══ HISTORY TAB ═══ -->
         <div class="tab-content" id="tab-history">
-            <div id="sync-panel"></div>
             <div id="history-kinds" class="tunein-feel"></div>
             <div id="history-list"></div>
         </div>
@@ -229,7 +228,7 @@
         </div>
     </div>
 
-    <!-- In-app lock: black screen that ignores touches, so the page stays visible and GPS keeps working -->
+    <!-- In-app lock: black screen that ignores touches, for running with the phone in a pocket (run-screen.js) -->
     <div id="lock-overlay" style="display:none;">
         <div class="lock-distance"><span id="lock-distance">0.00</span> km</div>
         <div class="lock-row"><span id="lock-time">0:00</span> · avg <span id="lock-pace">--:--</span> /km</div>
@@ -285,17 +284,35 @@
     <div id="gym-screen" style="display:none;"></div>
     <div id="report-screen" style="display:none;"></div>
     <div id="plan-screen" style="display:none;"></div>
+    <!-- Settings (settings-ui.js): the gear in the tab bar -->
+    <div id="settings-screen" style="display:none;">
+        <div class="rd-bar">
+            <button class="rd-back" id="settings-back" aria-label="Back"><span class="material-icons">arrow_back</span></button>
+            <div class="rd-title">Settings</div>
+        </div>
+        <div class="rd-body">
+            <h4>Sound</h4>
+            <label class="set-check"><input type="checkbox" id="run-tones"> Tones before voice cues (km, harder, easier)</label>
+            <div id="settings-remind"></div>
+            <div id="sync-panel"></div>
+        </div>
+    </div>
     <div id="toast" style="display:none;"></div>
 
+    <!-- Order matters only for what runs at load: util.js first, script.js starts the app on DOMContentLoaded -->
+    <script src="util.js"></script>
     <script src="coach.js"></script>
     <script src="courses.js"></script>
     <script src="analysis.js"></script>
-    <script src="run-core.js"></script>
     <script src="run-store.js"></script>
     <script src="strength-plan.js"></script>
-    <script src="gps-filter.js"></script>
     <script src="tones.js"></script>
     <script src="native-tracker.js"></script>
+    <script src="run-tracker.js"></script>
+    <script src="run-screen.js"></script>
+    <script src="history-ui.js"></script>
+    <script src="tunein-ui.js"></script>
+    <script src="courses-ui.js"></script>
     <script src="script.js"></script>
     <script src="sync.js"></script>
     <script src="enrich.js"></script>
@@ -304,6 +321,7 @@
     <script src="strength.js"></script>
     <script src="weekly-report.js"></script>
     <script src="weekly-report-ui.js"></script>
+    <script src="settings-ui.js"></script>
     <script src="training-plan.js"></script>
     <script src="today-ui.js"></script>
     <script src="stats.js"></script>

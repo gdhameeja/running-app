@@ -119,7 +119,7 @@ const StatsUI = (() => {
     function efficiency(all, rg) {
         const pts = Stats.efficiency(all, rg.prevStart, rg.end);
         if (pts.length < 3) {
-            $("st-eff").innerHTML = `<h3>Fitter than your pace says</h3><p class="st-note">Needs heart rate from your watch on a few steady runs (${pts.length} so far). Connect a watch under History, Backup & updates.</p>`;
+            $("st-eff").innerHTML = `<h3>Fitter than your pace says</h3><p class="st-note">Needs heart rate from your watch on a few steady runs (${pts.length} so far). Connect a watch in Settings (the gear, top right).</p>`;
             return;
         }
         const first = pts[0].trend, last = pts[pts.length - 1].trend;

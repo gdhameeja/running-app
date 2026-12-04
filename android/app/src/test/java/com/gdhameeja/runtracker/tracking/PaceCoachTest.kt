@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Mirrors the Tune-In tests in tests.js, so coach.js and PaceCoach agree.
+// The live half of a Tune-In run (the plan is made in coach.js, before the run).
 class PaceCoachTest {
 
     private fun part(role: String, seconds: Int, pace: Double?) =
@@ -29,6 +29,13 @@ class PaceCoachTest {
         assertEquals("5 40 per kilometre", PaceCoach.spokenPace(340.0))
         assertEquals("5 oh 5 per kilometre", PaceCoach.spokenPace(305.0))
         assertEquals("6 minutes per kilometre", PaceCoach.spokenPace(360.0))
+    }
+
+    @Test
+    fun readsAPlanRunsOwnCue() {
+        val say = "Rep 1 of 3. 5 minutes at 5 minutes per kilometre."
+        val c = PaceCoach(listOf(GuidedSegment("run", 300, "", say = say, role = "cruise", pace = 300.0)))
+        assertEquals(say, c.startSegment(0, 0, 0.0)[0])
     }
 
     @Test

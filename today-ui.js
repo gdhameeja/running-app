@@ -27,16 +27,8 @@ const Today = (() => {
 
     // ─── Records ─────────────────────────────────────────────────────────────
 
-    function getRecord(id) {
-        return new Promise((resolve, reject) => {
-            const req = db.transaction(["courseProgress"]).objectStore("courseProgress").get(id);
-            req.onsuccess = () => resolve(req.result || null);
-            req.onerror = (e) => reject(e.target.error);
-        });
-    }
-
     function save(record) {
-        return saveCourseProgress(record).then(() => CloudSync.soon());
+        return saveRecord(record).then(() => CloudSync.soon());
     }
 
     function load() {
@@ -242,9 +234,9 @@ const Today = (() => {
         on("today-start", () => {
             const p = today.plan;
             const just = box.querySelector("#today-justrun");
-            nextJustRun = !!(just && just.checked);
+            nextStart.justRun = !!(just && just.checked);
             if (p.session) startGuidedSession(p.session, "plan", null, null);
-            else document.getElementById("start").click();
+            else startRun();
         });
         on("today-gym", () => Gym.openAndStart("next"));
         on("today-foot", () => Gym.openAndStart("foot"));

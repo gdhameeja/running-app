@@ -1,5 +1,5 @@
 // stats.js — What the Stats tab shows, worked out from your sessions. Pure, so
-// tests.js loads it; stats-ui.js draws it. Every number comes from your own runs,
+// the tests load it; stats-ui.js draws it. Every number comes from your own runs,
 // workouts and walks; nothing is compared with anyone else except fitness age.
 // Patterns ("mornings are quicker") are only shown with enough runs behind them,
 // and always say how many.

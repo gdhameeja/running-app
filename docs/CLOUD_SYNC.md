@@ -16,7 +16,7 @@ everything back as soon as you sign in. Code: `sync.js`.
 4. **Project Settings → API Keys** (or "Data API"): copy the **Project URL** and the
    **publishable** key (`sb_publishable_…`, or the legacy `anon` key).
    Never use the `secret`/`service_role` key in the app.
-5. In the app: **History → Cloud backup** (tap the bar at the top). Paste the URL
+5. In the app: **Settings** (the gear at the top right) → **Cloud backup**. Paste the URL
    and key, enter an email and password, and tap **Create account** (then
    **Sign in** if you confirmed by email).
 
@@ -56,7 +56,7 @@ to free space without losing anything: [SUPABASE_STORAGE.md](SUPABASE_STORAGE.md
 
 ## Backup file
 
-**History → Cloud backup → Export JSON** saves everything (runs, with their
+**Settings → Backup file → Export JSON** saves everything (runs, with their
 route names, and course progress) to `Downloads/run-tracker-backup-<date>.json`,
 one run at a time so a long history can't run the phone out of memory.
 **Import JSON** adds any runs from such a file that are missing or older on

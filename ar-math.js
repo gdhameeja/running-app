@@ -1,4 +1,4 @@
-// ar-math.js — Geometry for the AR ghost view (ar-ghost.js). No DOM, so tests.js
+// ar-math.js — Geometry for the AR ghost view (ar-ghost.js). No DOM, so the tests
 // can load it in Node.
 //
 // Frames:

@@ -1,4 +1,4 @@
-// weekly-report.js — What a finished week adds up to. Pure, so tests.js loads it;
+// weekly-report.js — What a finished week adds up to. Pure, so the tests load it;
 // weekly-report-ui.js shows it. reports/Weekly running performance report.md has
 // the research and sources. What it comes down to:
 //  - One week can't prove a change in fitness: with about 3 runs a week it takes

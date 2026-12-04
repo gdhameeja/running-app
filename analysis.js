@@ -1,5 +1,5 @@
 // analysis.js — Pure run analysis shared by the ghost race, run detail page and
-// guided-run report. No DOM or IndexedDB, so tests.js loads it in Node.
+// guided-run report. No DOM or IndexedDB, so the tests load it in Node.
 //
 // A "series" is a list of { time, distance, lat?, lng? } sorted by time, where
 // time is moving time in ms since the start. Runs recorded since the per-fix
@@ -336,63 +336,6 @@ const RunAnalysis = (() => {
         return { distance, entries };
     }
 
-    // ─── Spoken ghost updates ────────────────────────────────────────────────
-
-    const CUE_EVERY_M = 250;
-    const CUE_MIN_INTERVAL_MS = 30000;
-    const LEAD_HYSTERESIS_M = 5;
-
-    function spokenMetres(m) {
-        m = Math.abs(m);
-        if (m >= 1000) {
-            const km = Math.round(m / 100) / 10;
-            return `${km} kilometre${km === 1 ? "" : "s"}`;
-        }
-        const r = m < 100 ? Math.round(m / 5) * 5 : Math.round(m / 10) * 10;
-        return `${Math.max(r, 5)} metres`;
-    }
-
-    // What to say about the ghost after this fix, or null. `state` starts as {}
-    // and is updated in place. Mirrors RunEngine.ghostCue on Android.
-    function ghostCue(state, { yourDist, ghostDist, targetM, now }) {
-        if (yourDist >= targetM) return null;
-        if (state.lastCueDist == null) {
-            state.lastCueDist = 0; state.lastGap = 0; state.lastAt = now; state.leader = null;
-        }
-        if (ghostDist >= targetM) {
-            if (state.ghostDone) return null;
-            state.ghostDone = true;
-            state.lastAt = now;
-            return `Your ghost has finished. ${spokenMetres(targetM - yourDist)} to go.`;
-        }
-        const gap = yourDist - ghostDist; // > 0: you're ahead
-        const leader = gap > LEAD_HYSTERESIS_M ? "you" : gap < -LEAD_HYSTERESIS_M ? "ghost" : state.leader;
-        const changed = state.leader && leader !== state.leader && yourDist > 50;
-        state.leader = leader;
-        if (changed) {
-            state.lastCueDist = yourDist; state.lastGap = gap; state.lastAt = now;
-            return leader === "you" ? "You've overtaken your ghost!" : "Your ghost has overtaken you.";
-        }
-        if (yourDist - state.lastCueDist < CUE_EVERY_M || now - state.lastAt < CUE_MIN_INTERVAL_MS) return null;
-        // The kilometre announcement already compares you with the ghost
-        const intoKm = yourDist % 1000;
-        if (intoKm < 60 || intoKm > 940) return null;
-
-        let msg;
-        if (Math.abs(gap) < LEAD_HYSTERESIS_M) {
-            msg = "Level with your ghost.";
-        } else {
-            const change = Math.abs(gap) - Math.abs(state.lastGap);
-            const sameSide = Math.sign(gap) === Math.sign(state.lastGap);
-            msg = gap > 0 ? `Ghost ${spokenMetres(gap)} behind` : `Ghost ${spokenMetres(gap)} ahead`;
-            if (sameSide && change >= 5) msg += gap > 0 ? ", you're pulling away." : ", and pulling away.";
-            else if (sameSide && change <= -5) msg += gap > 0 ? ", and closing." : ", you're closing in.";
-            else msg += ".";
-        }
-        state.lastCueDist = yourDist; state.lastGap = gap; state.lastAt = now;
-        return msg;
-    }
-
     // ─── Fitness and the guided-run report ───────────────────────────────────
 
     // Predicted 5K pace (s/km) from your recent runs, via Riegel's formula.
@@ -707,7 +650,6 @@ ${points.join("\n")}
         seriesFromTrack, seriesForRun, evenPaceSeries, distanceAtTime, timeAtDistance, pointAtDistance,
         sparseSeries, completeSeries, bestEffort, runBestEffort, sliceSeries, kmSplits, findStops, paceSegments, quantile, metres,
         routeSignature, coverage, sameRoute, groupRoutes, rankRoute,
-        ghostCue, spokenMetres, CUE_EVERY_M,
         MIN_PACE, toGpx, fiveKPace, vo2max, fitnessAge, segmentTarget, guidedReport, parseDuration, formatDistance, trimRun,
         minettiFactor, flatMetres, hillFactor, heatSlowdown, wallOffset, hrBetween, cadenceBetween,
     };

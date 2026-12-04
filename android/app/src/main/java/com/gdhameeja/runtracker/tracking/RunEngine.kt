@@ -12,8 +12,8 @@ import kotlin.math.sqrt
 // Pure-Kotlin run state machine: GPS filtering, distance, splits, guided-run
 // segments and ghost race. It has no Android dependencies so it can be unit
 // tested on the JVM; RunTrackerService feeds it fixes and clock ticks and
-// speaks whatever it returns. The logic mirrors script.js so the web and
-// native builds behave the same.
+// speaks whatever it returns. The web layer (run-tracker.js) only shows what
+// it reports; this is the one place the run's rules live.
 
 data class LatLng(val lat: Double, val lng: Double)
 
@@ -120,7 +120,7 @@ data class EngineState(
  * weighted by its reported accuracy, and with the receiver's Doppler speed and
  * bearing when present. Summing distances between raw fixes overstates
  * distance because jitter adds length; this cuts that error from ~2-8% to ~1%
- * on synthetic runs. Same filter and constants as gps-filter.js.
+ * on synthetic runs.
  */
 class GpsFilter {
 
@@ -249,7 +249,7 @@ class RunEngine(val config: RunConfig, now: Long) {
         const val CUE_MIN_INTERVAL_MS = 30_000L
         const val LEAD_HYSTERESIS_M = 5.0
 
-        // GPS warnings; same rules as GpsWatch in gps-filter.js
+        // GPS warnings
         const val GPS_LOST_MS = 30_000L
         const val GPS_FIRST_FIX_MS = 60_000L
         const val GPS_REMIND_MS = 300_000L

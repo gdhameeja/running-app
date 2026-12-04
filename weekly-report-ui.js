@@ -21,17 +21,10 @@ const WeekReport = (() => {
     const idFor = (start) => PREFIX + WeeklyReport.dayKey(start);
     const latestWeek = (now = Date.now()) => WeeklyReport.addWeeks(WeeklyReport.monday(now), -1);
 
-    function allRecords() {
-        return new Promise((resolve, reject) => {
-            const range = IDBKeyRange.bound(PREFIX, PREFIX + "￿");
-            const req = db.transaction(["courseProgress"]).objectStore("courseProgress").getAll(range);
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = (e) => reject(e.target.error);
-        });
-    }
+    const allRecords = () => getRecordsFrom(PREFIX);
 
     function store() {
-        return saveCourseProgress(record).then(() => CloudSync.soon());
+        return saveRecord(record).then(() => CloudSync.soon());
     }
 
     // The newest week is always recalculated; `start` picks an older one to read back
@@ -56,11 +49,7 @@ const WeekReport = (() => {
     const PROFILE_ID = "profile";
 
     function profile() {
-        return new Promise((resolve) => {
-            const req = db.transaction(["courseProgress"]).objectStore("courseProgress").get(PROFILE_ID);
-            req.onsuccess = () => resolve(req.result || null);
-            req.onerror = () => resolve(null);
-        });
+        return getRecord(PROFILE_ID).catch(() => null);
     }
 
     function fitness(runs, end, me) {
@@ -77,7 +66,7 @@ const WeekReport = (() => {
         const year = Number(prompt("Your birth year? (For your fitness age; it stays in your own data.)", ""));
         if (!(year > 1920 && year < new Date().getFullYear() - 10)) return Promise.resolve(false);
         const sex = confirm("Fitness age compares you with people of your sex. Male? OK for male, Cancel for female.") ? "male" : "female";
-        return saveCourseProgress({ progressId: PROFILE_ID, birthYear: year, sex }).then(() => { CloudSync.soon(); return true; });
+        return saveRecord({ progressId: PROFILE_ID, birthYear: year, sex }).then(() => { CloudSync.soon(); return true; });
     }
 
     function fitnessHtml(f) {
@@ -255,16 +244,12 @@ const WeekReport = (() => {
             if (WeeklyReport.tally(runs.filter(r => r.endTime), latest).sessions.length) weeks.add(latest);
             const list = [...weeks].sort((a, b) => b - a).slice(0, 12);
             if (!list.length) { el.innerHTML = ""; return; }
-            const remind = NativeTracker.available
-                ? `<label class="wr-remind"><input type="checkbox" id="wr-remind" ${remindOn() ? "checked" : ""}> Tell me on Monday mornings</label>` : "";
-            el.innerHTML = `<h3>Weekly reports</h3>${list.map(w => `<button class="btn-small wr-open" data-week="${w}">${weekText(w)}</button>`).join("")}${remind}`;
+            el.innerHTML = `<h3>Weekly reports</h3>${list.map(w => `<button class="btn-small wr-open" data-week="${w}">${weekText(w)}</button>`).join("")}`;
             el.querySelectorAll(".wr-open").forEach(b => b.addEventListener("click", () => open(Number(b.dataset.week))));
-            const box = el.querySelector("#wr-remind");
-            if (box) box.addEventListener("change", () => setRemind(box.checked));
         });
     }
 
-    // ─── The Monday notification ─────────────────────────────────────────────
+    // ─── The Monday notification (switched in Settings) ──────────────────────
 
     function remindOn() {
         try { return localStorage.getItem(REMIND_KEY) !== "off"; } catch (e) { return true; }
@@ -292,5 +277,5 @@ const WeekReport = (() => {
         renderCards();
     }
 
-    return { init, open, renderCards, renderList, latestWeek, nextMonday, profile, fitness };
+    return { init, open, renderCards, renderList, latestWeek, nextMonday, profile, fitness, remindOn, setRemind };
 })();

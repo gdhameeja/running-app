@@ -87,8 +87,8 @@ function initDB() {
                 runsStore.createIndex("startTime", "startTime", { unique: false });
             }
 
-            if (!db.objectStoreNames.contains("courseProgress")) {
-                const cpStore = db.createObjectStore("courseProgress", { keyPath: "progressId" });
+            if (!db.objectStoreNames.contains(RECORDS)) {
+                const cpStore = db.createObjectStore(RECORDS, { keyPath: "progressId" });
                 cpStore.createIndex("courseId", "courseId", { unique: false });
                 cpStore.createIndex("status", "status", { unique: false });
             }
@@ -230,10 +230,76 @@ function getDeletedRuns() {
     });
 }
 
+// Newest first
+function loadAllRuns() {
+    return getAllRuns().then(runs => runs.sort((a, b) => b.startTime - a.startTime));
+}
+
+// ─── Records ─────────────────────────────────────────────────────────────────
+// Everything that isn't a run lives in one store, keyed by `progressId`: course
+// enrolments ("<course>-<level>-<time>"), and records with fixed ids: your
+// profile, the training plan, gym routines, weekly reports ("week-report-…").
+// It's called "courseProgress" (course_progress in the cloud) because courses
+// came first; renaming it would mean moving the data on every phone and in the
+// cloud, so the name stays and this is the one place that knows it.
+
+const RECORDS = "courseProgress";
+
+// The record with this id, or null
+function getRecord(id) {
+    return new Promise((resolve, reject) => {
+        const req = db.transaction([RECORDS]).objectStore(RECORDS).get(id);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = (e) => reject(e.target.error);
+    });
+}
+
+// Every record whose id starts with `prefix`
+function getRecordsFrom(prefix) {
+    return new Promise((resolve, reject) => {
+        const req = db.transaction([RECORDS]).objectStore(RECORDS).getAll(IDBKeyRange.bound(prefix, prefix + "\uffff"));
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = (e) => reject(e.target.error);
+    });
+}
+
+function saveRecord(data) {
+    data.updatedAt = Date.now();
+    return new Promise((resolve, reject) => {
+        const req = db.transaction([RECORDS], "readwrite").objectStore(RECORDS).put(data);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = (e) => reject(e.target.error);
+    });
+}
+
+// Course enrolments that are going (for courses that still exist)
+function getActiveCourses() {
+    return new Promise((resolve, reject) => {
+        const req = db.transaction([RECORDS], "readonly").objectStore(RECORDS).index("status").getAll("active");
+        req.onsuccess = () => resolve(req.result.filter(p => COURSES.some(c => c.id === p.courseId)));
+        req.onerror = (e) => reject(e.target.error);
+    });
+}
+
+function getCourseProgress(courseId) {
+    return new Promise((resolve, reject) => {
+        const req = db.transaction([RECORDS], "readonly").objectStore(RECORDS).index("courseId").getAll(courseId);
+        req.onsuccess = () => {
+            // The enrolment that's going, else the last one you finished, so a
+            // finished course still shows its ticks instead of looking unstarted
+            const active = req.result.find(p => p.status === "active");
+            const finished = req.result.filter(p => p.status === "completed").sort((a, b) => b.startDate - a.startDate)[0];
+            resolve(active || finished || null);
+        };
+        req.onerror = (e) => reject(e.target.error);
+    });
+}
+
 if (typeof module !== "undefined") {
     module.exports = {
         initDB, splitRun, deriveRun, exportableRun, saveRun, updateRun, storeRemoteRun, patchRun, saveLiveRun,
-        getAllRuns, getRunById, getLatestRun, forgetRun, deleteRun, getDeletedRuns,
+        getAllRuns, loadAllRuns, getRunById, getLatestRun, forgetRun, deleteRun, getDeletedRuns,
+        RECORDS, getRecord, getRecordsFrom, saveRecord, getActiveCourses, getCourseProgress,
         database: () => db,
     };
 }

@@ -10,7 +10,7 @@ import kotlin.math.sin
 // Short sounds before the voice, so you know what's coming with music loud and
 // the phone in a pocket: rising for a harder part, falling for a recovery, two
 // level notes for a steady part, a tick at each kilometre. No vibration.
-// Same rules as RunTones in tones.js (tests.js and TonesTest.kt check both).
+// On unless turned off in Settings (tones.js keeps the setting and plays a sample).
 object Tones {
     const val WORK = "work"
     const val STEADY = "steady"

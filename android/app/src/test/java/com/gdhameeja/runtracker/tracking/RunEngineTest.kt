@@ -217,7 +217,7 @@ class RunEngineTest {
         assertEquals("12:00", RunEngine.formatTime(720))
     }
 
-    // ─── GPS warnings (same cases as GpsWatch in tests.js) ───────────────────
+    // ─── GPS warnings ───────────────────
 
     @Test
     fun warnsWhenThereIsNoFirstFix() {

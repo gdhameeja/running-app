@@ -1,4 +1,4 @@
-// strength-plan.js — What to do next, from what you did before. Pure, so tests.js
+// strength-plan.js — What to do next, from what you did before. Pure, so the tests
 // loads it. Built for training with no equipment, on the same idea as Tune-In: a
 // small step when you hit the target, easing off when you don't.
 //  - Most exercises are a ladder of harder variations, which do the job added

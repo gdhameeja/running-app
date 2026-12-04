@@ -61,10 +61,10 @@ const ArGhost = (() => {
     // ─── Open / close ────────────────────────────────────────────────────────
 
     function open() {
-        if (isOpen || !ghostRace) return;
+        if (isOpen || !currentRun.ghost) return;
         isOpen = true;
         els = els || grabElements();
-        if (alignRunId !== currentRunId) { alignOffset = 0; alignRunId = currentRunId; }
+        if (alignRunId !== currentRun.id) { alignOffset = 0; alignRunId = currentRun.id; }
         resetState();
 
         els.overlay.style.display = "block";
@@ -276,27 +276,27 @@ const ArGhost = (() => {
     // ─── Your track and the ghost's position ─────────────────────────────────
 
     function elapsedMs() {
-        return (isPaused ? pausedTime : Date.now()) - startTime;
+        return runElapsedMs();
     }
 
     function refreshTrail(now) {
-        const key = `${pathSegments.length}:${currentSegment.length}:${totalDistance}`;
+        const key = `${currentRun.pathSegments.length}:${currentRun.currentSegment.length}:${currentRun.distance}`;
         if (key === trail.key) return;
-        const segs = pathSegments.concat([currentSegment]);
+        const segs = currentRun.pathSegments.concat([currentRun.currentSegment]);
         const point = M.lastTrailPoint(segs);
         if (trail.point && now > trail.at) {
-            const inst = (totalDistance - trail.dist) / ((now - trail.at) / 1000);
+            const inst = (currentRun.distance - trail.dist) / ((now - trail.at) / 1000);
             if (inst >= 0 && inst < 12) trail.speed = trail.speed ? trail.speed * 0.6 + inst * 0.4 : inst;
         }
         trail.key = key;
         trail.segs = segs;
         trail.point = point;
-        trail.dist = totalDistance;
+        trail.dist = currentRun.distance;
         trail.at = now;
         trail.heading = M.trailHeading(segs);
         // The receiver's Doppler bearing and speed are instant and accurate while moving;
         // the trail-based heading lags ~15 m behind at corners, so it's only the fallback.
-        const gm = lastGpsMotion;
+        const gm = currentRun.gpsMotion;
         if (gm && Date.now() - gm.at < 3000 && gm.speed != null) {
             trail.speed = gm.speed;
             if (gm.speed > GPS_BEARING_MIN_SPEED && gm.bearing != null) trail.heading = gm.bearing * M.DEG;
@@ -306,17 +306,17 @@ const ArGhost = (() => {
             if (route.hits + route.misses === 0) {
                 // Just opened: judge the last stretch of trail too, so a match doesn't wait for new fixes
                 for (const back of [30, 20, 10]) {
-                    if (totalDistance - back > 0) updateRouteMatch(M.trailPointBack(segs, back), totalDistance - back);
+                    if (currentRun.distance - back > 0) updateRouteMatch(M.trailPointBack(segs, back), currentRun.distance - back);
                 }
             }
-            updateRouteMatch(point, totalDistance);
+            updateRouteMatch(point, currentRun.distance);
             cacheRadarPaths(point);
         }
     }
 
     // Are you running the same route as the ghost's recorded run?
     function updateRouteMatch(point, distance) {
-        const gp = M.ghostRoutePointAt(ghostRace.ghostTimeSeries, distance);
+        const gp = M.ghostRoutePointAt(currentRun.ghost.ghostTimeSeries, distance);
         if (!gp) { route.misses++; route.hits = 0; }
         else {
             const off = M.enu(gp, point);
@@ -336,14 +336,14 @@ const ArGhost = (() => {
 
     // Ghost position relative to you, in metres east/north (true north).
     function ghostState(now) {
-        const target = ghostRace.targetM;
+        const target = currentRun.ghost.targetM;
         const el = elapsedMs();
-        const ghostDist = Math.min(getGhostDistanceAtTime(ghostRace.ghostTimeSeries, el), target);
+        const ghostDist = Math.min(getGhostDistanceAtTime(currentRun.ghost.ghostTimeSeries, el), target);
         const h = trail.heading;
         const sinceFix = (now - trail.at) / 1000;
-        const extrap = !isPaused && h != null && trail.speed > 0.5
+        const extrap = !currentRun.paused && h != null && trail.speed > 0.5
             ? trail.speed * Math.min(Math.max(sinceFix, 0), MAX_EXTRAPOLATE_S) : 0;
-        const yourDist = trail.point ? trail.dist + extrap : totalDistance;
+        const yourDist = trail.point ? trail.dist + extrap : currentRun.distance;
         const s = { ghostDist, yourDist, gap: yourDist - ghostDist, el, rel: null, placement: null, reason: null };
 
         if (!trail.point) { s.reason = "Waiting for GPS…"; return s; }
@@ -354,7 +354,7 @@ const ArGhost = (() => {
             ghost = M.enu(trail.point, M.trailPointBack(trail.segs, -along));
             s.placement = "trail";
         } else if (route.same && route.offset) {
-            const gp = M.ghostRoutePointAt(ghostRace.ghostTimeSeries, ghostDist);
+            const gp = M.ghostRoutePointAt(currentRun.ghost.ghostTimeSeries, ghostDist);
             if (gp) {
                 const v = M.enu(trail.point, gp);
                 ghost = [v[0] + route.offset[0], v[1] + route.offset[1]];
@@ -389,7 +389,7 @@ const ArGhost = (() => {
 
     function frame(now) {
         if (!isOpen) return;
-        if (!ghostRace) { close(); return; }
+        if (!currentRun.ghost) { close(); return; }
         raf = requestAnimationFrame(frame);
         const dt = Math.min((now - lastFrame) / 1000, 0.25);
         lastFrame = now;
@@ -524,8 +524,8 @@ const ArGhost = (() => {
         }
         radarRoute = [];
         if (route.same && route.offset) {
-            for (let d = totalDistance; d <= totalDistance + 1500; d += 15) {
-                const gp = M.ghostRoutePointAt(ghostRace.ghostTimeSeries, d);
+            for (let d = currentRun.distance; d <= currentRun.distance + 1500; d += 15) {
+                const gp = M.ghostRoutePointAt(currentRun.ghost.ghostTimeSeries, d);
                 if (!gp) break;
                 const v = M.enu(point, gp);
                 radarRoute.push([v[0] + route.offset[0], v[1] + route.offset[1]]);
@@ -618,41 +618,41 @@ const ArGhost = (() => {
     // ─── HUD ─────────────────────────────────────────────────────────────────
 
     function updateHud(s, sensorsStale, now) {
-        const target = ghostRace.targetM;
+        const target = currentRun.ghost.targetM;
         const g = gapPhrase(s.gap);
         const m = Math.round(Math.abs(s.gap));
         els.gap.textContent = m < 5 ? "Level" : `${m} m`;
         els.gapCard.className = "ar-gap-card " + (m < 5 ? "tied" : s.gap > 0 ? "ahead" : "behind");
 
         // Time gap: your time at this distance vs the ghost's
-        const ghostT = getGhostTimeAtDistance(ghostRace.ghostTimeSeries, Math.min(totalDistance, target));
+        const ghostT = getGhostTimeAtDistance(currentRun.ghost.ghostTimeSeries, Math.min(currentRun.distance, target));
         let sub = m < 5 ? "neck and neck" : s.gap > 0 ? "ahead of your ghost" : "behind your ghost";
-        if (ghostT != null && totalDistance > 20) {
+        if (ghostT != null && currentRun.distance > 20) {
             const dtSec = Math.round((s.el - ghostT) / 1000);
             if (Math.abs(dtSec) >= 1) sub += ` · ${dtSec > 0 ? "+" : "−"}${formatTime(Math.abs(dtSec))}`;
         }
-        if (ghostRace.finished) sub = document.getElementById("ghost-diff").textContent;
-        else if (s.ghostDist >= target) sub = `Ghost finished · ${((target - totalDistance) / 1000).toFixed(2)} km to go`;
+        if (currentRun.ghost.finished) sub = document.getElementById("ghost-diff").textContent;
+        else if (s.ghostDist >= target) sub = `Ghost finished · ${((target - currentRun.distance) / 1000).toFixed(2)} km to go`;
         els.gapSub.textContent = sub;
 
         // Rolling 30 s pace for you, local pace for the ghost
-        paceSamples.push({ t: now, d: totalDistance });
+        paceSamples.push({ t: now, d: currentRun.distance });
         while (paceSamples.length > 2 && now - paceSamples[0].t > 30000) paceSamples.shift();
         const first = paceSamples[0];
-        const dd = totalDistance - first.d;
+        const dd = currentRun.distance - first.d;
         let yourPace = null;
         if (dd > 20 && now - first.t > 5000) yourPace = ((now - first.t) / 1000) / (dd / 1000);
-        else if (totalDistance > 50) yourPace = (s.el / 1000) / (totalDistance / 1000);
-        els.youDist.textContent = `${(totalDistance / 1000).toFixed(2)} km`;
-        els.youPace.textContent = yourPace && !isPaused ? `${formatTime(Math.round(yourPace))} /km` : "--:-- /km";
+        else if (currentRun.distance > 50) yourPace = (s.el / 1000) / (currentRun.distance / 1000);
+        els.youDist.textContent = `${(currentRun.distance / 1000).toFixed(2)} km`;
+        els.youPace.textContent = yourPace && !currentRun.paused ? `${formatTime(Math.round(yourPace))} /km` : "--:-- /km";
         els.ghostDist.textContent = `${(s.ghostDist / 1000).toFixed(2)} km`;
         const gp = ghostPaceAt(s.ghostDist);
         els.ghostPace.textContent = gp && s.ghostDist < target ? `${formatTime(Math.round(gp))} /km` : "--:-- /km";
 
         const pct = (d) => `${Math.min(Math.max(d / target, 0), 1) * 100}%`;
-        els.trackYou.style.left = pct(totalDistance);
+        els.trackYou.style.left = pct(currentRun.distance);
         els.trackGhost.style.left = pct(s.ghostDist);
-        els.trackEnd.textContent = RunAnalysis.formatDistance(ghostRace.targetM);
+        els.trackEnd.textContent = RunAnalysis.formatDistance(currentRun.ghost.targetM);
 
         // Status line
         let status = "";
@@ -660,7 +660,7 @@ const ArGhost = (() => {
         else if (sensorsStale && now - openedAt > 2000) status = "No motion sensor data. The radar still shows where the ghost is.";
         else if (orientationSource === "relative" && !alignOffset) status = "No compass. Face the way you're running and tap Align.";
         else if (orientationSource === "native" && (headingAccuracy != null ? headingAccuracy > 25 : sensorStatus === 1)) status = "Compass needs calibrating: wave the phone in a figure 8";
-        else if (isPaused) status = "Paused";
+        else if (currentRun.paused) status = "Paused";
         els.status.textContent = status;
         els.status.style.display = status ? "block" : "none";
 
@@ -678,7 +678,7 @@ const ArGhost = (() => {
 
         // Overtakes
         const newLead = s.gap > 3 ? "you" : s.gap < -3 ? "ghost" : lead;
-        if (lead && newLead !== lead && !ghostRace.finished && totalDistance > 30) {
+        if (lead && newLead !== lead && !currentRun.ghost.finished && currentRun.distance > 30) {
             flash(newLead === "you" ? "You passed the ghost! 🎉" : "The ghost passed you! 👻💨");
             if (navigator.vibrate) navigator.vibrate(newLead === "you" ? [80, 60, 80] : 300);
         }
@@ -687,7 +687,7 @@ const ArGhost = (() => {
 
     // Ghost's pace (s/km) around a distance, from its recorded splits.
     function ghostPaceAt(d) {
-        const ts = ghostRace.ghostTimeSeries;
+        const ts = currentRun.ghost.ghostTimeSeries;
         const end = ts.length ? ts[ts.length - 1].distance : 0;
         const a = Math.max(0, Math.min(d - 100, end - 200));
         const b = Math.min(end, a + 200);

@@ -1,4 +1,4 @@
-// training-plan.js — Your week, and what today is for. Pure, so tests.js loads it;
+// training-plan.js — Your week, and what today is for. Pure, so the tests load it;
 // today-ui.js shows it. reports/Running app enhancement ideas.md has the research.
 // What it comes down to:
 //  - Mostly easy running, one quality session a week (two with four or more runs),

@@ -24,11 +24,7 @@ const Gym = (() => {
     // ─── Stored things ───────────────────────────────────────────────────────
 
     function loadRoutines() {
-        return new Promise((resolve, reject) => {
-            const req = db.transaction(["courseProgress"]).objectStore("courseProgress").get(ROUTINES_ID);
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = (e) => reject(e.target.error);
-        }).then(record => {
+        return getRecord(ROUTINES_ID).then(record => {
             if (!record) return copy(StrengthPlanner.DEFAULT_ROUTINES);
             return withPlan(record);
         }).then(list => list.map(r => Object.assign({}, r, { exercises: r.exercises.map(StrengthPlanner.freshen) })));
@@ -38,24 +34,22 @@ const Gym = (() => {
     function withPlan(record) {
         const upgraded = StrengthPlanner.upgradeRoutines(record);
         if (!upgraded) return Promise.resolve(record.routines);
-        return saveCourseProgress(Object.assign({}, record, upgraded)).then(() => { CloudSync.soon(); return upgraded.routines; });
+        return saveRecord(Object.assign({}, record, upgraded)).then(() => { CloudSync.soon(); return upgraded.routines; });
     }
 
     // Whether this is an easier week in your plan (none without a plan)
     function loadWeek() {
         if (typeof TrainingPlan === "undefined") return Promise.resolve(week);
-        return new Promise((resolve) => {
-            const req = db.transaction(["courseProgress"]).objectStore("courseProgress").get(TrainingPlan.ID);
-            req.onsuccess = () => resolve(TrainingPlan.strengthWeek(req.result || null, Date.now()));
-            req.onerror = () => resolve({ deload: false, text: "" });
-        }).then(w => { week = w; return w; });
+        return getRecord(TrainingPlan.ID)
+            .then(plan => TrainingPlan.strengthWeek(plan, Date.now()), () => ({ deload: false, text: "" }))
+            .then(w => { week = w; return w; });
     }
 
     // Targets for a workout: the short extras never ease off
     const targetFor = (ex, f, extra) => StrengthPlanner.target(ex, past, f, { deload: week.deload && !extra });
 
     function saveRoutines() {
-        return saveCourseProgress({ progressId: ROUTINES_ID, routines, plan: StrengthPlanner.PLAN_VERSION }).then(() => CloudSync.soon());
+        return saveRecord({ progressId: ROUTINES_ID, routines, plan: StrengthPlanner.PLAN_VERSION }).then(() => CloudSync.soon());
     }
 
     // Survives the app being closed mid-workout

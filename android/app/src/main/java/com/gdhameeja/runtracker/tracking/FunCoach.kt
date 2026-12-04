@@ -13,8 +13,8 @@ data class FunRef(
 
 /**
  * Makes the Fun Run react to what you actually do: segments with a `game` get
- * measured, and it speaks the result. Same rules as FunCoach in coach.js; keep
- * the two in step (FunCoachTest.kt and tests.js test the same cases).
+ * measured, and it speaks the result (FunCoachTest.kt). The web layer only
+ * sends the references to beat (funRef in run-tracker.js).
  *  - burst / finish: your pace over it, against your best this month and your last one
  *  - chase: something starts 50 m behind you, a little quicker than your easy pace,
  *    and the gap is called out until you get away (or it catches you, cheerfully)
