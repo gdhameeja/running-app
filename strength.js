@@ -553,8 +553,18 @@ const Gym = (() => {
             }
             openPicker();
         } else {
-            // It ended with its last set, not now, which could be days later
-            finish({ end: draft.lastSetAt || Date.now(), silent: true });
+            // It ended with its last set, not now, which could be days later.
+            // Saying no must always end the prompt: whatever goes wrong while
+            // saving, the draft goes, or it would be asked about on every launch.
+            const drop = () => { session = null; saveDraft(); renderButton(); };
+            try {
+                Promise.resolve(finish({ end: draft.lastSetAt || Date.now(), silent: true }))
+                    .catch(err => console.warn("Old workout not saved:", err))
+                    .then(drop);
+            } catch (err) {
+                console.warn("Old workout not saved:", err);
+                drop();
+            }
         }
         renderButton();
     }
