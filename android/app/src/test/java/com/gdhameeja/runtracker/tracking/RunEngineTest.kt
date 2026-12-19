@@ -307,4 +307,119 @@ class RunEngineTest {
         assertFalse(RunJson.summary(e, t0).has("meta"))
         assertEquals("{\"a\":1}", RunJson.snapshot(e, t0).getString("meta"))
     }
+
+    // ─── Keep going after the workout or race ────────────────────────────────
+
+    private val shortWorkout = listOf(GuidedSegment("run", 55, "Easy"))
+
+    /** A 55 s workout (over at 60 s) run at 3 m/s, up to the question. */
+    private fun asked(): Runner {
+        val r = runner(RunConfig(runId = 1, guided = shortWorkout, keepGoing = true))
+        r.run(60, 3.0)
+        assertTrue(r.engine.guidedCompleted)
+        assertEquals(RunEngine.Status.RUNNING, r.engine.status)
+        assertEquals(RunEngine.OFFER_MS, r.engine.offerRemainingMs(r.now))
+        assertTrue(r.spoken.last().startsWith("Want to keep going?"))
+        return r
+    }
+
+    @Test
+    fun keepGoingCarriesOnTheSameRunUntilYouFinishIt() {
+        val r = asked()
+        r.run(5, 3.0)
+        assertTrue(r.engine.keepGoing(r.now).isNotEmpty())
+        assertNull(r.engine.offerRemainingMs(r.now))
+        r.run(300, 3.0)
+        assertEquals(RunEngine.Status.RUNNING, r.engine.status)
+        assertEquals(365_000, r.engine.elapsedMs(r.now))
+        assertEquals("No gap while it asked", 1, r.engine.pathSegments.size)
+        assertTrue(r.spoken.any { it.startsWith("You've completed 1 kilometer in ") })
+        assertEquals(1, r.spoken.count { it.startsWith("Want to keep going?") })
+        r.engine.finish(r.now)
+        assertEquals(365_000, r.engine.elapsedMs(r.now))
+        assertTrue(r.engine.totalDistance > 1000)
+    }
+
+    @Test
+    fun noAnswerEndsTheRunWhereTheWorkoutEnded() {
+        val off = runner(RunConfig(runId = 1, guided = shortWorkout))
+        off.run(90, 3.0)
+        val r = asked()
+        r.run(14, 3.0)
+        assertEquals(RunEngine.Status.RUNNING, r.engine.status)
+        r.run(10, 3.0)
+        assertEquals(RunEngine.Status.FINISHED, r.engine.status)
+        assertTrue("Too late", r.engine.keepGoing(r.now).isEmpty())
+        // The same run as with the setting off, to the last fix
+        assertEquals(off.engine.elapsedMs(off.now), r.engine.elapsedMs(r.now))
+        assertEquals(off.engine.endTime, r.engine.endTime)
+        assertEquals(off.engine.totalDistance, r.engine.totalDistance, 0.0)
+        assertEquals(off.engine.pathSegments, r.engine.pathSegments)
+        assertEquals(off.engine.track, r.engine.track)
+        assertEquals(off.engine.raw, r.engine.raw)
+        assertEquals(off.engine.timeSeries, r.engine.timeSeries)
+    }
+
+    @Test
+    fun finishingOrPausingWhileItAsks() {
+        val r = asked()
+        val distance = r.engine.totalDistance
+        r.run(5, 3.0)
+        r.engine.pause(r.now)
+        r.idle(60_000)
+        assertEquals("A pause holds the countdown", 10_000L, r.engine.offerRemainingMs(r.now))
+        r.engine.resume(r.now)
+        r.run(3, 3.0)
+        r.engine.pause(r.now)
+        r.idle(5_000)
+        r.engine.finish(r.now)
+        assertEquals(60_000, r.engine.elapsedMs(r.now))
+        assertEquals(t0 + 60_000, r.engine.endTime)
+        assertEquals(distance, r.engine.totalDistance, 0.0)
+        assertTrue(r.engine.pauses.isEmpty())
+        assertEquals(1, r.engine.pathSegments.size)
+    }
+
+    @Test
+    fun aGhostRaceEndsAtTheLineOrAsks() {
+        val ghost = GhostConfig(1000.0, (1..20).map { TimePoint(it * 100.0, it * 30_000L) })
+        val off = runner(RunConfig(runId = 1, ghost = ghost))
+        off.run(400, 3.5)
+        assertEquals(RunEngine.Status.FINISHED, off.engine.status)
+        assertTrue(off.engine.totalDistance in 1000.0..1010.0)
+
+        val on = runner(RunConfig(runId = 1, ghost = ghost, keepGoing = true))
+        while (on.engine.offerRemainingMs(on.now) == null) on.run(1, 3.5)
+        assertEquals(true, on.engine.ghostWon)
+        on.engine.keepGoing(on.now)
+        on.run(320, 3.5)
+        assertEquals(RunEngine.Status.RUNNING, on.engine.status)
+        val second = on.spoken.single { it.startsWith("You've completed 2 kilometers in ") }
+        assertFalse("The race is over: $second", second.contains("ghost"))
+        assertEquals(1, on.spoken.count { it == "You beat your ghost!" })
+    }
+
+    @Test
+    fun theRunIsCompleteOnDiskWhileItAsks() {
+        val r = asked()
+        assertEquals(RunEngine.OFFER_MS, RunJson.summary(r.engine, r.now).getLong("offerMs"))
+        val saved = RunJson.ended(r.engine, r.now)
+        assertEquals("finished", saved.getString("status"))
+        assertEquals(r.now, saved.getLong("endTime"))
+        assertEquals(60_000, saved.getLong("elapsedMs"))
+        assertTrue(saved.getJSONObject("guided").getBoolean("completed"))
+        assertFalse(saved.has("offerMs"))
+    }
+
+    @Test
+    fun aRunCarriedOnAfterKeepGoingDoesNotAskAgain() {
+        val r = asked()
+        r.engine.keepGoing(r.now)
+        r.run(30, 3.0)
+        val e = RunJson.restore(org.json.JSONObject(RunJson.snapshot(r.engine, r.now).toString()), r.engine.config)
+        e.resume(r.now + 1000)
+        assertTrue(e.tick(r.now + 2000).isEmpty())
+        assertNull(e.offerRemainingMs(r.now + 2000))
+        assertEquals(RunEngine.Status.RUNNING, e.status)
+    }
 }

@@ -35,6 +35,7 @@ object RunJson {
             FunRef(it.optNum("easyPace"), it.optNum("bestBurst"), it.optNum("lastBurst"), it.optNum("bestFinish"), it.optNum("bestSteps")?.toInt())
         },
         tones = json.optBoolean("tones", true),
+        keepGoing = json.optBoolean("keepGoing", false),
     )
 
     private fun JSONObject.optNum(key: String): Double? = if (has(key) && !isNull(key)) getDouble(key) else null
@@ -82,6 +83,7 @@ object RunJson {
                 put("completed", e.guidedCompleted)
             })
         }
+        e.offerRemainingMs(now)?.let { put("offerMs", it) }
         if (e.config.ghost != null) put("ghostWon", e.ghostWon ?: JSONObject.NULL)
         e.funCoach?.chaseState(e.elapsedMs(now), e.totalDistance)?.let { (who, gap, caught) ->
             put("chase", JSONObject().put("chaser", who).put("gap", gap).put("caught", caught))
@@ -133,6 +135,16 @@ object RunJson {
             })
         }
         e.funCoach?.let { put("funResults", funResults(it)) }
+    }
+
+    /**
+     * The run as if it had ended right now. Saved when its workout ends and the app
+     * asks whether to keep going, so a run killed while asking is already complete.
+     */
+    fun ended(e: RunEngine, now: Long): JSONObject = snapshot(e, now).apply {
+        put("status", "finished")
+        put("endTime", now)
+        remove("offerMs")
     }
 
     private fun funResults(f: FunCoach): JSONObject = JSONObject().apply {

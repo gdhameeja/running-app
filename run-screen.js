@@ -133,6 +133,7 @@ function setRunButtons(on) {
 // Back to how it was before the run (the run is over)
 function resetRunControls() {
     hideLockOverlay();
+    renderKeepGoing();
     updateGpsStatus(null);
     renderCurrentPace();
     removeGhostMarker();
@@ -218,6 +219,41 @@ function stopClock() {
     ["pointerup", "pointerleave", "pointercancel"].forEach(ev => btn.addEventListener(ev, cancel));
     btn.addEventListener("contextmenu", e => e.preventDefault());
     btn.addEventListener("click", () => { if (!timer) showToast("Hold the button to finish.", 2500); });
+})();
+
+// "Keep going?" once the workout or race is over, over whatever is on screen.
+// With the in-app lock on, the button needs a hold, so a pocket can't press it.
+function renderKeepGoing() {
+    const ms = currentRun.offerMs;
+    const box = document.getElementById("keep-going");
+    box.style.display = ms == null ? "none" : "flex";
+    if (ms == null) return;
+    // The lock and the AR view go fullscreen, which hides everything outside them
+    const home = document.fullscreenElement || document.body;
+    if (box.parentNode !== home) home.appendChild(box);
+    document.getElementById("kg-seconds").textContent = Math.ceil(ms / 1000);
+    document.getElementById("kg-label").textContent = isLocked() ? "Hold to keep going" : "Keep going";
+}
+
+(function initKeepGoing() {
+    const btn = document.getElementById("kg-yes");
+    let timer = null;
+    const cancel = () => {
+        clearTimeout(timer);
+        timer = null;
+        btn.classList.remove("holding");
+    };
+    btn.addEventListener("pointerdown", () => {
+        if (!isLocked()) return;
+        btn.classList.add("holding");
+        timer = setTimeout(() => { cancel(); keepGoing(); }, 1000);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(ev => btn.addEventListener(ev, cancel));
+    btn.addEventListener("contextmenu", e => e.preventDefault());
+    btn.addEventListener("click", () => { if (!isLocked()) keepGoing(); });
+    // Inside the lock, a press here isn't a press to unlock
+    document.getElementById("keep-going").addEventListener("pointerdown", e => e.stopPropagation());
+    document.addEventListener("fullscreenchange", renderKeepGoing);
 })();
 
 document.getElementById("start").addEventListener("click", startRun);
@@ -354,8 +390,10 @@ function updateGhostPanel() {
     if (yourFinished) {
         ghost.finished = true;
         const ghostTimeMs = getGhostTimeAtDistance(ghost.ghostTimeSeries, targetDist);
-        if (ghostTimeMs !== null && elapsedMs < ghostTimeMs) {
-            diffEl.textContent = `You beat your ghost by ${formatTime(Math.round((ghostTimeMs - elapsedMs) / 1000))}!`;
+        // The service called it as you crossed the line; the page may only be looking later
+        const ahead = ghostTimeMs !== null && elapsedMs < ghostTimeMs;
+        if (ghost.won != null ? ghost.won : ahead) {
+            diffEl.textContent = ahead ? `You beat your ghost by ${formatTime(Math.round((ghostTimeMs - elapsedMs) / 1000))}!` : "You beat your ghost!";
             diffEl.className = "ghost-diff-bar ahead";
         } else {
             diffEl.textContent = "Ghost wins this time. Keep pushing!";
@@ -405,6 +443,10 @@ function showGuidedPanel(sess) {
     renderCoach();
     document.getElementById("gr-segment-count").textContent = `${sess.segments.length} segments total`;
     document.getElementById("gr-segment-progress").style.width = "0%";
+}
+
+function hideGuidedPanel() {
+    document.getElementById("guided-run-panel").style.display = "none";
 }
 
 // The coach box in the guided panel: the pace to aim for and yours right now
@@ -473,6 +515,10 @@ function showLockOverlay() {
     overlay.style.display = "flex";
     updateLockOverlay();
     if (overlay.requestFullscreen) overlay.requestFullscreen().catch(() => {});
+}
+
+function isLocked() {
+    return document.getElementById("lock-overlay").style.display === "flex";
 }
 
 function hideLockOverlay() {

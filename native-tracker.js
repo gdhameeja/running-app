@@ -13,6 +13,7 @@ const NativeTracker = (() => {
         start: (config) => call("start", config),
         pause: () => call("pause"),
         resume: () => call("resume"),
+        keepGoing: () => call("keepGoing"),
         stop: () => call("stop").then(r => r.run || null),
         getState: () => call("getState").then(r => r.run || null),
         clear: () => call("clear"),

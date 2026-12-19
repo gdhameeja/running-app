@@ -89,6 +89,8 @@ data class RunConfig(
     val funRef: FunRef? = null,
     /** Short [Tones] before kilometre and segment cues. */
     val tones: Boolean = true,
+    /** When the workout or race is over, ask whether to run on instead of ending the run. */
+    val keepGoing: Boolean = false,
 )
 
 /**
@@ -255,6 +257,9 @@ class RunEngine(val config: RunConfig, now: Long) {
         const val GPS_FIRST_FIX_MS = 60_000L
         const val GPS_REMIND_MS = 300_000L
 
+        /** How long "Want to keep going?" waits for an answer (moving time, so a pause holds it). */
+        const val OFFER_MS = 15_000L
+
         fun spokenMetres(metres: Double): String {
             val m = abs(metres)
             if (m >= 1000) {
@@ -399,6 +404,17 @@ class RunEngine(val config: RunConfig, now: Long) {
     /** Fun Runs: measures the games (null for other runs). */
     val funCoach: FunCoach? = if (FunCoach.isFun(config.guided)) FunCoach(config.guided!!, config.funRef ?: FunRef()) else null
 
+    /** Where the run stood when its workout or race ended, while [OFFER_MS] runs: what's kept if you don't run on. */
+    private class Ending(
+        val elapsedMs: Long, val at: Long, val distance: Double, val estimated: Double,
+        val segments: Int, val lastSegmentPoints: Int, val gaps: Int,
+    )
+
+    private var ending: Ending? = null
+
+    /** Ms left to say you want to keep going, or null when that isn't being asked. */
+    fun offerRemainingMs(now: Long): Long? = ending?.let { max(0L, it.elapsedMs + OFFER_MS - elapsedMs(now)) }
+
     private val stepsOrNull get() = if (stepBase != null) stepCount else null
 
     // Ghost race result: null while racing, true/false once you cross the target.
@@ -486,8 +502,49 @@ class RunEngine(val config: RunConfig, now: Long) {
         everFixed = s.everFixed
     }
 
+    /** The workout or race is over: ends the run, or asks whether to run on. Returns what to say. */
+    private fun workoutOver(now: Long): List<String> {
+        if (!config.keepGoing) {
+            finish(now)
+            return emptyList()
+        }
+        ending = Ending(
+            elapsedMs(now), now, totalDistance, estimatedDistance,
+            pathSegments.size, pathSegments.last().size, gapCoords.size,
+        )
+        return listOf("Want to keep going? You have ${OFFER_MS / 1000} seconds to tap Keep going.")
+    }
+
+    /** Runs on after the workout, uncoached. Returns what to say; empty if it wasn't being asked. */
+    fun keepGoing(now: Long): List<String> {
+        if (ending == null || status == Status.FINISHED) return emptyList()
+        ending = null
+        return logged(listOf("Keep going. It's just you now."), now)
+    }
+
+    /** Ends the run where its workout ended, dropping what was recorded while asking. */
+    private fun finishAt(end: Ending) {
+        ending = null
+        val ms = end.elapsedMs
+        while (pathSegments.size > end.segments) pathSegments.removeAt(pathSegments.size - 1)
+        pathSegments.last().let { while (it.size > end.lastSegmentPoints) it.removeAt(it.size - 1) }
+        while (gapCoords.size > end.gaps) gapCoords.removeAt(gapCoords.size - 1)
+        timeSeries.removeAll { it.time > ms }
+        track.removeAll { it.time > ms }
+        raw.removeAll { it.time > ms }
+        steps.removeAll { it.first > ms }
+        pauses.removeAll { it.first >= ms }
+        coachLog.removeAll { it.first > ms }
+        totalDistance = end.distance
+        estimatedDistance = end.estimated
+        startTime = end.at - ms
+        endTime = end.at
+        status = Status.FINISHED
+    }
+
     fun finish(now: Long) {
         if (status == Status.FINISHED) return
+        ending?.let { return finishAt(it) }
         if (status == Status.PAUSED) {
             pauses.add((pausedAt - startTime) to (now - pausedAt))
             startTime += now - pausedAt
@@ -639,6 +696,10 @@ class RunEngine(val config: RunConfig, now: Long) {
         if (status == Status.FINISHED) return emptyList()
         val speech = mutableListOf<String>()
         speech += checkGhost(now)
+        if (status == Status.RUNNING && offerRemainingMs(now) == 0L) {
+            finish(now)
+            speech += "Run finished."
+        }
         if (status == Status.RUNNING) speech += tickGuided(now)
         if (status == Status.RUNNING) gpsCue(now)?.let { speech += it }
         return logged(speech, now)
@@ -698,7 +759,7 @@ class RunEngine(val config: RunConfig, now: Long) {
             coach?.finish(elapsed, totalDistance)
             funCoach?.finish(elapsed, totalDistance, stepsOrNull)?.let { speech += it }
             speech += "Workout complete! Great job!"
-            finish(now)
+            speech += workoutOver(now)
             return speech
         }
         if (index != guidedIndex) {
@@ -760,14 +821,14 @@ class RunEngine(val config: RunConfig, now: Long) {
         }
 
         val ghost = config.ghost
-        if (ghost != null) {
+        if (ghost != null && ghostWon == null) {
             val ghostTime = ghostTimeAtDistance(ghost.timeSeries, km * 1000.0)
             if (ghostTime != null) {
                 val diffStr = formatTime((abs(ghostTime - elapsed) / 1000).roundToLong())
                 if (elapsed < ghostTime) msg += " $diffStr ahead of your ghost."
                 else if (elapsed > ghostTime) msg += " $diffStr behind your ghost."
             }
-        } else if (coach == null && kmCovered == 1) {
+        } else if ((coach == null || guidedCompleted) && kmCovered == 1) {
             // Against your usual for this kilometre; not while the coach is giving you paces
             config.usualSplits?.getOrNull(km - 1)?.let { msg += " " + versusUsual(splitSec - it) }
         }
@@ -779,13 +840,13 @@ class RunEngine(val config: RunConfig, now: Long) {
 
     private fun checkGhost(now: Long): List<String> {
         val ghost = config.ghost ?: return emptyList()
-        if (ghostWon != null) return emptyList()
+        if (ghostWon != null || status != Status.RUNNING) return emptyList()
         val target = ghost.targetMeters
         if (totalDistance < target) return emptyList()
         val ghostTime = ghostTimeAtDistance(ghost.timeSeries, target)
         val won = ghostTime != null && elapsedMs(now) < ghostTime
         ghostWon = won
-        return listOf(if (won) "You beat your ghost!" else "Ghost wins. Great effort, keep training!")
+        return listOf(if (won) "You beat your ghost!" else "Ghost wins. Great effort, keep training!") + workoutOver(now)
     }
 
     /** A spoken update on the ghost every ~250 m, and at once when the lead changes. */

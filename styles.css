@@ -1924,7 +1924,8 @@ body.rs-open { overflow: hidden; }
     transition: none;
 }
 
-#stop.holding .hold-fill {
+#stop.holding .hold-fill,
+#kg-yes.holding .hold-fill {
     width: 100%;
     transition: width 1s linear;
 }
@@ -1950,6 +1951,45 @@ body.rs-open { overflow: hidden; }
 #rs-summary:empty { display: none; }
 #rs-summary { margin-bottom: 12px; }
 #rs-summary .summary-extra { font-size: 15px; }
+
+/* "Keep going?", above the run screen, the in-app lock and the AR view */
+#keep-going {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+    z-index: 5000;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 20px 16px;
+    border-radius: 20px;
+    background: #fff;
+    color: #212121;
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+    text-align: center;
+}
+
+.kg-title { font-size: 20px; font-weight: 500; }
+.kg-seconds { font-size: 48px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.kg-note { font-size: 13px; color: #757575; }
+
+#kg-yes {
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    margin: 0;
+    padding: 22px 8px;
+    font-size: 20px;
+    font-weight: 500;
+    border-radius: 36px;
+    background: #2e7d32;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+#kg-label { position: relative; }
 
 /* Keep toasts clear of the run controls */
 body.rs-open #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 104px); }

@@ -28,6 +28,7 @@ const currentRun = {
     timeSeries: [], track: [], raw: [], steps: [], pauses: [], coachLog: [],
     coachResults: null,     // how each Tune-In part went
     funResults: null,       // how the Fun Run games went
+    offerMs: null,          // ms left to answer "Keep going?" once the workout or race is over
     guided: null,           // the course session / Tune-In / plan run being followed
     ghost: null,            // the ghost being raced
     usualSplits: null, // your usual time for each km, for "8 seconds quicker than usual"
@@ -50,7 +51,7 @@ function resetRun(activity) {
         distance: 0, estimatedDistance: 0, speed: null, gpsMotion: null,
         pathSegments: [], currentSegment: [], gapCoords: [],
         timeSeries: [], track: [], raw: [], steps: [], pauses: [], coachLog: [],
-        coachResults: null, funResults: null,
+        coachResults: null, funResults: null, offerMs: null,
     });
 }
 
@@ -159,6 +160,24 @@ function togglePause() {
     setPaused(!currentRun.paused);
 }
 
+// ─── Keep going after the workout or race ────────────────────────────────────
+
+// The "Ask to keep going" setting (Settings), off unless you turn it on. Read at
+// the start of each run; the service does the asking and the 15 s countdown.
+const KeepGoing = {
+    enabled() {
+        try { return localStorage.getItem("keepGoing") === "on"; } catch (e) { return false; }
+    },
+    setEnabled(on) {
+        try { localStorage.setItem("keepGoing", on ? "on" : "off"); } catch (e) { /* storage unavailable */ }
+    },
+};
+
+function keepGoing() {
+    if (!currentRun.native || currentRun.offerMs == null) return;
+    NativeTracker.keepGoing().catch(err => console.error("Could not keep going:", err));
+}
+
 function setPaused(paused) {
     if (paused) {
         currentRun.pausedAt = Date.now();
@@ -194,6 +213,7 @@ function endRun(endTime) {
     stopAutoSave();
     currentRun.paused = false;
     currentRun.speed = null;
+    currentRun.offerMs = null;
     resetRunControls();
     currentRun.ghost = null;
     currentRun.guided = null;
@@ -419,6 +439,7 @@ function startNativeRun() {
         // Fun Runs: your earlier games, for the service's FunCoach to compare against
         fun: guided && guided.session.fun ? guided.session.fun : null,
         tones: RunTones.enabled(),
+        keepGoing: !!(guided || ghost) && KeepGoing.enabled(),
         meta: JSON.stringify(meta),
     });
 }
@@ -561,8 +582,18 @@ function applyNativeSummary(s) {
         if (s.guided.index >= 0 && s.guided.index < r.guided.segments.length) {
             renderGuidedPanel(s.guided.remainingMs / 1000);
         }
+        if (s.guided.completed) {
+            // Running on (or being asked to): there's no workout left to show
+            r.guided.currentSegmentIndex = -1;
+            hideGuidedPanel();
+        }
     }
-    if (r.ghost) updateGhostPanel();
+    if (r.ghost) {
+        r.ghost.won = s.ghostWon;
+        updateGhostPanel();
+    }
+    r.offerMs = s.offerMs == null ? null : s.offerMs;
+    renderKeepGoing();
     updateLockOverlay();
     renderRunBar();
 }

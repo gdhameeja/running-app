@@ -48,6 +48,7 @@ class RunTrackerService : Service(), LocationListener {
         const val ACTION_PAUSE = "pause"
         const val ACTION_RESUME = "resume"
         const val ACTION_STOP = "stop"
+        const val ACTION_KEEP_GOING = "keepGoing"
         const val ACTION_RESTORE = "restore"
         private const val CHANNEL_ID = "run_tracking"
         private const val NOTIFICATION_ID = 1
@@ -90,16 +91,15 @@ class RunTrackerService : Service(), LocationListener {
     private var lastEmittedSecond = -1L
     private var shuttingDown = false
     private var runGeneration = 0
+    /** The run as it ended is on disk, while it asks whether to keep going. */
+    private var endingSaved = false
 
     private val ticker = object : Runnable {
         override fun run() {
             val e = engine ?: return
             val now = System.currentTimeMillis()
             speakAll(e.tick(now))
-            if (e.status == RunEngine.Status.FINISHED) {
-                finishRun()
-                return
-            }
+            if (settle(e, now)) return
             val second = e.elapsedMs(now) / 1000
             if (second != lastEmittedSecond) {
                 lastEmittedSecond = second
@@ -109,6 +109,19 @@ class RunTrackerService : Service(), LocationListener {
             if (e.status == RunEngine.Status.RUNNING && now - lastPersist >= PERSIST_EVERY_MS) persist(now)
             main.postDelayed(this, TICK_MS)
         }
+    }
+
+    /** After the engine moved on: ends the run if it's over (true), or saves it if it's asking to keep going. */
+    private fun settle(e: RunEngine, now: Long): Boolean {
+        if (e.status == RunEngine.Status.FINISHED) {
+            finishRun()
+            return true
+        }
+        if (e.offerRemainingMs(now) != null && !endingSaved) {
+            persist(now)
+            publish(now)
+        }
+        return false
     }
 
     override fun onCreate() {
@@ -147,6 +160,7 @@ class RunTrackerService : Service(), LocationListener {
             ACTION_PAUSE -> pauseRun()
             ACTION_RESUME -> resumeRun()
             ACTION_STOP -> stopRun()
+            ACTION_KEEP_GOING -> keepGoing()
             else -> if (engine == null) stopSelf()
         }
         // Not sticky: if the process dies the web layer recovers the last snapshot
@@ -163,6 +177,7 @@ class RunTrackerService : Service(), LocationListener {
     private fun begin(e: RunEngine, now: Long) {
         engine = e
         shuttingDown = false
+        endingSaved = false
         runGeneration++
         startInForeground(e, now)
 
@@ -191,6 +206,18 @@ class RunTrackerService : Service(), LocationListener {
         val now = System.currentTimeMillis()
         e.resume(now)
         requestLocation()
+        publish(now)
+    }
+
+    /** "Keep going" after the workout or race ended. Too late does nothing: the run is over. */
+    fun keepGoing() {
+        val e = engine ?: return
+        val now = System.currentTimeMillis()
+        val said = e.keepGoing(now)
+        if (said.isEmpty()) return
+        speakAll(said)
+        resumeRun() // if it was paused while asking
+        persist(now)
         publish(now)
     }
 
@@ -263,6 +290,7 @@ class RunTrackerService : Service(), LocationListener {
         val bearing = if (location.hasBearing()) location.bearing.toDouble() else null
         val altitude = if (location.hasAltitude()) location.altitude else null
         speakAll(e.onLocation(location.latitude, location.longitude, accuracy, now, speed, bearing, altitude))
+        if (settle(e, now)) return // crossed a ghost's finish line
         publish(now)
     }
 
@@ -338,8 +366,13 @@ class RunTrackerService : Service(), LocationListener {
     }
 
     private fun persist(now: Long): JSONObject {
-        val snapshot = RunJson.snapshot(engine!!, now)
+        val e = engine!!
+        val asking = e.offerRemainingMs(now) != null
         lastPersist = now
+        // While it asks whether to keep going, the disk keeps the run as its workout ended
+        if (asking && endingSaved) return RunJson.snapshot(e, now)
+        val snapshot = if (asking) RunJson.ended(e, now) else RunJson.snapshot(e, now)
+        endingSaved = asking
         try {
             val file = snapshotFile(this)
             val tmp = File(file.path + ".tmp")
@@ -407,7 +440,15 @@ class RunTrackerService : Service(), LocationListener {
             val left = RunEngine.formatTime(e.guidedRemainingMs(now) / 1000)
             if (aim != null) builder.setContentText("$aim$you · $left left")
         }
-        builder.addAction(0, if (paused) "Resume" else "Pause", toggle).addAction(0, "Finish", stop)
+        val offer = e.offerRemainingMs(now)
+        if (offer != null) {
+            val keep = PendingIntent.getService(this, 3, intent(this, ACTION_KEEP_GOING), flags)
+            builder.setContentText("Keep going? ${(offer + 999) / 1000} s to decide" + if (paused) " · paused" else "")
+                .addAction(0, "Keep going", keep)
+        } else {
+            builder.addAction(0, if (paused) "Resume" else "Pause", toggle)
+        }
+        builder.addAction(0, "Finish", stop)
         return builder.build()
     }
 }

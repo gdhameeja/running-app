@@ -24,6 +24,7 @@ const Settings = (() => {
 
     function render() {
         document.getElementById("run-tones").checked = RunTones.enabled();
+        document.getElementById("run-keep-going").checked = KeepGoing.enabled();
         const remind = document.getElementById("settings-remind");
         remind.innerHTML = NativeTracker.available
             ? `<h4>Weekly report</h4><label class="set-check"><input type="checkbox" id="wr-remind" ${WeekReport.remindOn() ? "checked" : ""}> Tell me on Monday mornings</label>` : "";
@@ -46,6 +47,9 @@ const Settings = (() => {
             RunTones.setEnabled(tones.checked);
             if (tones.checked) RunTones.play(["work"]); // a sample
         });
+        // Keep going after a workout or race (run-tracker.js): off unless you turn it on
+        const keep = document.getElementById("run-keep-going");
+        keep.addEventListener("change", () => KeepGoing.setEnabled(keep.checked));
     }
 
     init();

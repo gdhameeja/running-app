@@ -169,6 +169,15 @@ class RunTrackerPlugin : Plugin() {
         }
     }
 
+    /** Runs on after the workout or race, while it's being asked (nothing happens otherwise). */
+    @PluginMethod
+    fun keepGoing(call: PluginCall) {
+        main.post {
+            RunTrackerService.instance?.keepGoing()
+            call.resolve()
+        }
+    }
+
     /** Ends the run; resolves with `{ run }`, the final snapshot (null if nothing was running). */
     @PluginMethod
     fun stop(call: PluginCall) {

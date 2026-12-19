@@ -237,6 +237,13 @@
         <div class="lock-row" id="lock-ghost"></div>
         <div class="lock-hint"><span class="material-icons">lock</span> <span id="lock-hint">Hold for 2 seconds to unlock</span></div>
     </div>
+    <!-- Asked when a workout or race ends, with the setting on (run-screen.js) -->
+    <div id="keep-going" role="alertdialog" aria-labelledby="kg-title" style="display:none;">
+        <div class="kg-title" id="kg-title">All done. Keep going?</div>
+        <div class="kg-seconds" id="kg-seconds">15</div>
+        <button id="kg-yes"><span class="hold-fill"></span><span id="kg-label">Keep going</span></button>
+        <div class="kg-note">Same run, no coaching. Otherwise it ends where the workout did.</div>
+    </div>
     <!-- AR ghost view (ar-ghost.js) -->
     <div id="ar-overlay" style="display:none;">
         <video id="ar-video" playsinline muted autoplay></video>
@@ -293,6 +300,9 @@
         <div class="rd-body">
             <h4>Sound</h4>
             <label class="set-check"><input type="checkbox" id="run-tones"> Tones before voice cues (km, harder, easier)</label>
+            <h4>When a workout or race ends</h4>
+            <label class="set-check"><input type="checkbox" id="run-keep-going"> Ask if I want to keep going</label>
+            <p class="gr-note">You get 15 seconds to tap Keep going and carry on in the same run, without coaching. If you don't, or with this off, the run ends there.</p>
             <div id="settings-remind"></div>
             <div id="sync-panel"></div>
         </div>

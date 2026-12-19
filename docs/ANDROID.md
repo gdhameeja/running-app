@@ -186,7 +186,17 @@ your usual for that kilometre: "6:52. 8 seconds quicker than usual." The usual i
 the median over your last 6 runs that got that far (3 at least), each counted as
 if in today's heat (`RunAnalysis.usualKmSplits`, sent as `usualSplits`). Walks and
 runs where the coach sets the pace leave it out; a ghost race compares with the
-ghost instead. Finishing under 200 m asks whether to keep it (`endRun`).
+ghost instead, up to its finish line. Finishing under 200 m asks whether to keep it (`endRun`).
+
+**Keep going.** When a guided run's last part ends, or you cross a ghost's finish
+line, the run ends there. With "Ask if I want to keep going" on in Settings (off by
+default, `KeepGoing` in `run-tracker.js`, sent as `keepGoing`), the service asks
+first: 15 s (`RunEngine.OFFER_MS`, moving time) to tap Keep going in the app or the
+notification and run on uncoached in the same run. Tracking carries on meanwhile;
+with no answer (or Finish) the run is cut back to the moment the workout ended.
+That finished run is already on disk while it asks (`RunJson.ended`), so being
+killed then loses nothing. Tune-In results and the workout report only look at the
+workout's own time, so the extra doesn't change them.
 
 **Tones.** Before a kilometre announcement and at each guided segment change, a short
 tone plays and the voice waits for it: rising for a harder part, falling for a
