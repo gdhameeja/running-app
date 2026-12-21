@@ -32,7 +32,7 @@
 //
 // During the run (PaceCoach.kt):
 //  - Announces each part with its pace, and in steady parts of a minute or
-//    more checks your pace over the last 20 s every 40 s.
+//    more checks your pace over the last minute every 40 s.
 //  - Two missed parts in a row make the rest of the run 4% gentler (at most
 //    twice), so it never turns into a run you can't finish.
 

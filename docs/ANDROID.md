@@ -155,8 +155,10 @@ time from your last 10 runs (it needs 5). The main set averages a few percent
 quicker than your usual pace, reached with pushes, surges, floats and
 recoveries, and capped by your speed curve. The step grows after a
 Tune-In run you hit and shrinks after one you missed (`run.guided.tuneIn`
-keeps the plan). During the run, two missed parts in a row make the rest 4%
-gentler. Paces are capped by your speed curve: your second-best stretch of 2-45
+keeps the plan). During the run, pace is checked every 40 s over the last minute
+of the part, and "quicker" or "ease back" is only said when the part as a whole is
+on that side of its target too (the pace on screen is the last 20 s). Two missed
+parts in a row make the rest 4% gentler. Paces are capped by your speed curve: your second-best stretch of 2-45
 minutes across recent runs (as if flat and cool; `RunAnalysis.speedCurve`), so a part is never asked to
 go quicker than you've run for that long; with under 3 GPS runs, by your
 predicted 5K. Every fifth Faster run is Intervals: 4-minute reps at the pace the curve gives for all the reps back to back

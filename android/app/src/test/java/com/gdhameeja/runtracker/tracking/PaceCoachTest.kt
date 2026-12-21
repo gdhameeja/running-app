@@ -49,7 +49,7 @@ class PaceCoachTest {
         assertTrue(r.said[0].second.startsWith("Steady. 6 minutes per kilometre, for 2 minutes"))
         assertEquals(2, r.said.size)
         assertTrue(r.said[1].second.contains("On pace"))
-        assertEquals(325_000L, r.said[1].first)
+        assertEquals(330_000L, r.said[1].first)
 
         val slow = PaceCoach(listOf(part("cruise", 180, 360.0)))
         val nags = slow.leg(0, 0, 0.0, 180_000, 390.0).said.drop(1).map { it.second }
@@ -92,6 +92,49 @@ class PaceCoachTest {
         r = ok.leg(4, r.endT, r.endD, 60_000, 370.0)
         ok.startSegment(5, r.endT, r.endD)
         assertEquals(0, ok.eases)
+    }
+
+    /** One part run at a changing pace: [legs] are (seconds, s/km). Returns what's said after the announcement. */
+    private fun PaceCoach.runPart(vararg legs: Pair<Int, Double>): List<String> {
+        startSegment(0, 0, 0.0)
+        val said = mutableListOf<String>()
+        var t = 0L
+        var d = 0.0
+        for ((seconds, pace) in legs) repeat(seconds * 2) {
+            said += tick(t, d)
+            t += 500
+            d += 500 / pace
+        }
+        return said
+    }
+
+    @Test
+    fun aBriefSlowPatchAheadOfTargetIsNotNagged() {
+        // 7% ahead for 2.5 min, then 25 s slower than target: still well ahead for the rep
+        val c = PaceCoach(listOf(part("push", 240, 400.0)))
+        val said = c.runPart(145 to 372.0, 25 to 440.0, 55 to 385.0)
+        assertTrue(said.toString(), said.none { "uicker" in it || "Pick it up" in it })
+    }
+
+    @Test
+    fun fadingBehindTargetIsStillCalled() {
+        val c = PaceCoach(listOf(part("cruise", 360, 400.0)))
+        val said = c.runPart(120 to 398.0, 200 to 440.0)
+        assertEquals("On pace. Hold it there.", said.first())
+        assertTrue(said.toString(), said.any { it.startsWith("A little quicker") })
+    }
+
+    @Test
+    fun stoppingAtALightIsNotNagged() {
+        val c = PaceCoach(listOf(part("cruise", 300, 400.0)))
+        c.runPart(100 to 400.0)
+        val d = 100_000 / 400.0
+        var t = 100_000L
+        val said = mutableListOf<String>()
+        while (t < 125_000) { c.tick(t, d); t += 500 }
+        while (t < 200_000) { said += c.tick(t, d); t += 500 }
+        assertTrue(said.toString(), said.isEmpty())
+        assertNull(c.status)
     }
 
     @Test

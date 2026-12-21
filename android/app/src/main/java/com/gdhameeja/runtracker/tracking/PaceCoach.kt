@@ -5,18 +5,29 @@ import kotlin.math.roundToInt
 /**
  * The live half of a Tune-In run (the plan itself is made by TuneInPlanner in
  * coach.js before the run). Each segment has a
- * role and a target pace; the coach announces it, checks your pace over the
- * last 20 s every 40 s in steady parts of a minute or more, and after two
- * missed parts in a row makes the rest of the run 4% gentler (at most twice).
+ * role and a target pace; the coach announces it, checks your pace every 40 s
+ * in steady parts of a minute or more, and after two missed parts in a row
+ * makes the rest of the run 4% gentler (at most twice).
+ *
+ * A check goes by the last minute of this part, and only says "quicker" or
+ * "ease back" when the part as a whole is on that side of its target too. Over
+ * 20 s (about 50 m) a single GPS step moves the pace more than the tolerance:
+ * replaying five real runs, 4 in 10 "quicker" cues came while the part was on or
+ * ahead of its target, and the coach often contradicted itself 40 s later.
  * Times are moving time in ms since the start of the run, distances metres.
  */
 class PaceCoach(private val segments: List<GuidedSegment>) {
 
     companion object {
-        const val FIRST_CHECK_MS = 25_000L
+        const val FIRST_CHECK_MS = 30_000L
         const val CHECK_EVERY_MS = 40_000L
         const val QUIET_END_MS = 15_000L
+        /** The pace shown on screen. */
         const val WINDOW_MS = 20_000L
+        /** The pace a check goes by, leaving out the first seconds of a part, when you're still changing pace. */
+        const val VERDICT_WINDOW_MS = 60_000L
+        const val SETTLE_MS = 8_000L
+        const val MEASURE_MIN_MS = 15_000L
         const val CHECKED_MIN_MS = 60_000L
         const val JUDGED_MIN_MS = 45_000L
         const val SLOW = 1.05
@@ -149,41 +160,49 @@ class PaceCoach(private val segments: List<GuidedSegment>) {
         return listOf("Let's adjust. The rest of today's targets are a little gentler. You're still doing the work.")
     }
 
-    /** Pace (s/km) over the last ~20 s, or null if there's too little to go on or you stopped. */
-    private fun measured(): Double? {
+    /** Pace (s/km) over the last [windowMs], no further back than [since]; null if there's too little to go on or you stopped. */
+    private fun measured(windowMs: Long, since: Long = 0): Double? {
         val last = samples.lastOrNull() ?: return null
-        val from = samples.lastOrNull { it.first <= last.first - WINDOW_MS } ?: samples.first()
-        if (last.first - from.first < 15_000) return null
+        val start = maxOf(last.first - windowMs, since)
+        val from = samples.lastOrNull { it.first <= start } ?: samples.first()
+        if (last.first - from.first < MEASURE_MIN_MS) return null
         val d = last.second - from.second
         return if (d >= 15) (last.first - from.first) / d else null
+    }
+
+    /** "slow", "on" or "fast" for this part, or null when there's no pace to judge (or you've stopped). */
+    private fun verdict(target: Double?, t: Long, dist: Double): String? {
+        if (target == null || now == null) return null
+        val recent = measured(VERDICT_WINDOW_MS, segStart + SETTLE_MS) ?: return null
+        val part = if (dist > segStartDist) (t - segStart) / (dist - segStartDist) else Double.POSITIVE_INFINITY
+        return when {
+            recent > target * SLOW && part > target -> "slow"
+            recent < target * FAST && part < target -> "fast"
+            else -> "on"
+        }
     }
 
     fun tick(t: Long, dist: Double, cadence: Double? = null): List<String> {
         if (seg < 0) return emptyList()
         val last = samples.lastOrNull()
         if (last == null || t - last.first >= 1000) samples.addLast(t to dist)
-        while (samples.isNotEmpty() && samples.first().first < t - 30_000) samples.removeFirst()
+        while (samples.isNotEmpty() && samples.first().first < t - VERDICT_WINDOW_MS - 5_000) samples.removeFirst()
 
         val s = segments[seg]
         val target = pace()
-        val measured = measured()
-        now = measured
-        status = when {
-            target == null || measured == null -> null
-            measured > target * SLOW -> "slow"
-            measured < target * FAST -> "fast"
-            else -> "on"
-        }
+        now = measured(WINDOW_MS)
+        status = verdict(target, t, dist)
         if (target == null || s.durationSec * 1000L < CHECKED_MIN_MS) return emptyList()
         if (t < nextCheckAt || segStart + s.durationSec * 1000L - t <= QUIET_END_MS) return emptyList()
         nextCheckAt = t + CHECK_EVERY_MS
-        if (status == null || measured == null) return emptyList()
+        val recent = measured(VERDICT_WINDOW_MS, segStart + SETTLE_MS)
+        if (status == null || recent == null) return emptyList()
 
         val p = spokenPace(target)
         val msg = when {
             status == "slow" && s.role in NAG_SLOW -> when {
                 cadence != null && cadence < SHORT_STRIDE_SPM -> "Quicker, lighter steps. Aim for $p."
-                measured > target * 1.15 -> "Pick it up when you're ready. Aim for $p."
+                recent > target * 1.15 -> "Pick it up when you're ready. Aim for $p."
                 else -> "A little quicker. Aim for $p."
             }
             status == "fast" && s.role in NAG_FAST ->
