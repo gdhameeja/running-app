@@ -49,3 +49,26 @@ const { assert, assertApprox, fakeRuns, sampleRun } = require("./helpers");
     const said = funSegs.map(x => x.say).join(" ");
     assert(/Naruto run/.test(said) && /Shoulder taps/.test(said) && /best pace/.test(said), "Naruto runs, shoulder taps and best-pace bursts are in");
 })();
+
+(function testCoursesAtYourPace() {
+    const RA = require("../analysis.js");
+    const { coachPace, spokenPace } = require("../coach.js");
+    const { COURSES, fitSession } = new Function("RunAnalysis", "coachPace", "spokenPace",
+        require("fs").readFileSync("./courses.js", "utf8") + "; return { COURSES, fitSession };")(RA, coachPace, spokenPace);
+    const zone2 = COURSES.find(c => c.id === "fat-burn").levels.beginner.sessions;
+    assert(zone2.length === 24, "Fat Burn keeps its 24 sessions, so ticked ones stay ticked");
+    const mins = (s) => s.segments.reduce((a, x) => a + x.duration, 0);
+    const longest = [1, 2, 3, 4, 5, 6, 7, 8].map(w => Math.max(...zone2.filter(s => s.week === w).map(mins)));
+    assert(longest[0] === 30 && longest[7] <= 50 && longest.every((m, i) => !i || m / longest[i - 1] <= 1.11), `Fat Burn grows gently (${longest})`);
+    const fit = fitSession(zone2[2], 390);
+    assert(/No quicker than 7 40 per kilometre\. 20 minutes\.$/.test(fit.segments[1].say) && /7:40 \/km or slower/.test(fit.segments[1].intensity), `Easy: a limit from your 5K (${fit.segments[1].say})`);
+    assert(!zone2[2].segments[1].say, "...without changing the course");
+    const tempo = fitSession(COURSES.find(c => c.id === "tempo-builder").levels.beginner.sessions[0], 390).segments[1];
+    assert(/Around 7 (oh )?\d+ per kilometre/.test(tempo.say), `Tempo: a pace to aim for (${tempo.say})`);
+    const fun = fitSession(COURSES.find(c => c.id === "fun-run").levels.beginner.sessions[3], 390);
+    assert(fun.segments.filter(x => /No quicker than/.test(x.say)).length === 1, "Fun Runs say the pace once");
+    assert(fitSession(zone2[2], null) === zone2[2], "No runs yet: the course as written");
+    const all = COURSES.flatMap(c => Object.values(c.levels).flatMap(l => l.sessions));
+    assert(all.every(s => fitSession(s, 390).segments.every((x, i) => x.duration === s.segments[i].duration &&
+        JSON.stringify(RA.segmentTarget(x)) === JSON.stringify(RA.segmentTarget(s.segments[i])))), "Every session is judged the same with the paces in its words");
+})();

@@ -39,6 +39,26 @@ const weatherTest = (async function testWeatherNearMidnight() {
     const noon = await Enrich.weather(runAt(Date.UTC(2026, 9, 20, 12, 10)));
     assert(noon && noon.at === "2026-10-20T12:00Z", "A midday run gets its own hour");
     global.fetch = realFetch;
+
+    // Heart rate caught halfway through the watch's sync is asked for again
+    const realNative = global.NativeTracker;
+    let sent = 5;
+    const end = Date.now() - 60000, start = end - 1200000;
+    global.NativeTracker = {
+        available: true, healthStatus: async () => ({ status: "available", granted: true }),
+        healthHeartRate: async () => Array.from({ length: sent }, (_, i) => [start + (i + 1) * 60000, 140 + i]),
+    };
+    await Enrich.refreshHealth();
+    const run = { startTime: start, endTime: end, time: 1200, distance: 3000, elevation: {}, weather: {} };
+    run.hr = await Enrich.heartRate(run);
+    assert(run.hr.partial && run.hr.samples.length === 5, "Heart rate that stops 15 min early is kept, but marked partial");
+    assert(Enrich.missing(run).length === 1 && await Enrich.heartRate(run) === null, "It's asked for again, and nothing new changes nothing");
+    sent = 20;
+    run.hr = await Enrich.heartRate(run);
+    assert(run.hr.samples.length === 20 && !run.hr.partial && !Enrich.missing(run).length, "Once the rest arrives it's complete");
+    const old = Object.assign({}, run, { endTime: end - 4 * 86400000, hr: { samples: [[0, 140]], partial: true } });
+    assert(!Enrich.missing(old).length, "After 3 days it stops asking");
+    global.NativeTracker = realNative;
 })();
 
 // Async: the runner waits for it before the next file

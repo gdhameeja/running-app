@@ -17,6 +17,7 @@ const Today = (() => {
     let shoes = null;
     let weather = null;
     let lastRuns = [];
+    let away = new Set(); // Mondays marked "Ill or away" in the weekly report
     let selected = null; // a day tapped in the week strip
     let rendering = null, again = false;
 
@@ -32,7 +33,9 @@ const Today = (() => {
     }
 
     function load() {
-        return Promise.all([getRecord(P().ID), getRecord(SHOES_ID), getAllRuns()]).then(([p, s, runs]) => {
+        return Promise.all([getRecord(P().ID), getRecord(SHOES_ID), getAllRuns(), getRecordsFrom("week-report-")]).then(([p, s, runs, reports]) => {
+            // By the date in the id: weekStart is midnight in whichever time zone you were in
+            away = new Set(reports.filter(r => r.paused).map(r => R().monday(new Date(r.progressId.slice(-10) + "T12:00").getTime())));
             plan = p;
             shoes = s;
             lastRuns = runs.filter(r => r.endTime);
@@ -92,8 +95,7 @@ const Today = (() => {
             if (!plan.p5 && ctx.p5) { plan.p5 = ctx.p5; plan.p5Basis = "flat"; plan.p5At = ctx.now; save(plan); }
             const monday = R().monday(ctx.now);
             const days = P().week(plan, monday, ctx);
-            const paused = new Set();
-            const st = P().streak(plan, runs, ctx.now, paused);
+            const st = P().streak(plan, runs, ctx.now, away);
             box.innerHTML = cardHtml(days, ctx, st, runs);
             bindCard(box, days, ctx);
             schedule(ctx);
@@ -333,7 +335,7 @@ const Today = (() => {
             ${draftWeek ? `<p class="gym-why">Changes these days for this week only. Your usual week stays as it is.</p>` : `
             <h3>What for?</h3>
             <div class="plan-goals">${Object.keys(P().GOALS).map(k => `<button class="plan-goal${draft.goal === k ? " on" : ""}" data-goal="${k}">${escapeHtml(P().GOALS[k].label)}</button>`).join("")}</div>
-            ${raceGoal ? `<label class="gym-field">Race day (optional) <input type="date" id="plan-race" value="${draft.raceDate ? new Date(draft.raceDate).toISOString().slice(0, 10) : ""}"></label>
+            ${raceGoal ? `<label class="gym-field">Race day (optional) <input type="date" id="plan-race" value="${draft.raceDate ? R().dayKey(draft.raceDate) : ""}"></label>
                 <p class="gym-why">With a date, the two weeks before it ease off (a taper) so you start fresh.</p>` : ""}`}
             <h3>Run days</h3>
             ${dayChips("run", d.runDays)}
@@ -400,7 +402,7 @@ const Today = (() => {
             const d = days();
             if (!d.runDays.length && !d.gymDays.length) { alert("Pick at least one day."); return; }
             const fresh = !plan;
-            plan = draft;
+            plan = P().keepPast(plan, draft, Date.now());
             save(plan).then(() => {
                 closePlan(false);
                 showToast(fresh ? "Your plan is set. It's at the top of Courses, with what each day is for." : "Plan saved.", 3500);

@@ -376,14 +376,19 @@ function startGuidedSession(sess, courseId, levelKey, sessionIndex) {
         return;
     }
     if (workoutInTheWay() || !canTrack()) return;
-    // Fun Runs: suited to today's weather and hour, with your earlier games to beat
-    if (isFunRun(sess.segments) && !sess.fun) {
+    // Courses: at your own paces for today's heat. Fun Runs also suit the weather and
+    // hour, with your earlier games to beat
+    const fun = isFunRun(sess.segments);
+    if (!sess.fitted && (fun || COURSES.some(c => c.id === courseId))) {
         const weather = Promise.race([Enrich.todayWeather(), new Promise(r => setTimeout(() => r(null), 1500))]);
         Promise.all([weather, getAllRuns()]).then(([w, runs]) => {
-            const adapted = adaptFunRun(sess, w, new Date().getHours());
+            const adapted = fun ? adaptFunRun(sess, w, new Date().getHours()) : { session: sess, notes: [] };
+            const p5 = RunAnalysis.fiveKOnDay(runs, { startTime: Date.now(), weather: w });
+            const ready = Object.assign({}, fitSession(adapted.session, p5), { fitted: true }, fun ? { fun: funRef(runs) } : {});
             if (adapted.notes.length) showToast(adapted.notes.join(" · "), 4000);
-            startGuidedSession(Object.assign(adapted.session, { fun: funRef(runs) }), courseId, levelKey, sessionIndex);
-        }).catch(() => startGuidedSession(Object.assign({}, sess, { fun: {} }), courseId, levelKey, sessionIndex));
+            return ready;
+        }).catch(() => Object.assign({}, sess, { fitted: true }, fun ? { fun: {} } : {}))
+            .then(ready => startGuidedSession(ready, courseId, levelKey, sessionIndex));
         return;
     }
 
@@ -423,8 +428,8 @@ function startNativeRun() {
         ghostRace: ghost ? Object.assign({}, ghost, { ghostTimeSeries: ghost.ghostSplits, ghostSplits: undefined }) : null,
         guided: guided ? {
             courseId: guided.courseId, level: guided.level, sessionIndex: guided.sessionIndex,
-            // A Tune-In or plan run is planned on the spot, so it isn't in COURSES to look up again
-            session: COURSES.some(c => c.id === guided.courseId) ? undefined : guided.session,
+            // As it was made for today (paces, heat, plans), which COURSES can't give back
+            session: guided.session,
         } : null,
     };
     return NativeTracker.start({

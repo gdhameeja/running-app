@@ -113,6 +113,9 @@ function straightTrack(totalM, speed = 4, stopAt = null, stopMs = 0, lng = 77.59
     const walked = RA.guidedReport({ time: 115, distance: wd, track: wt }, bw, 300);
     assert(walked.rows[1].status === "ok", `Walk after a burst: judged from when you slowed (${Math.round(walked.rows[1].paceSec)} s/km)`);
     assert(Math.abs(walked.rows[0].paceSec - 1000 / 4.2) < 3, "The burst: timed from when you got going");
+    const strolled = RA.guidedReport({ time: 65, distance: 65, track: Array.from({ length: 66 }, (_, i) => [i * 1000, i, 12.97 + i * M_LAT, 77.59]) },
+        { segments: [{ type: "cooldown", duration: 0.5, intensity: "Easy jog" }, { type: "walk", duration: 0.5 }] }, 300);
+    assert(strolled.rows.every(r => r.status === "ok"), "A cool-down or a walk at 16:40 /km isn't too slow");
     const cut = RA.guidedReport({ time: 90, distance: 250, track: track.filter(p => p[0] <= 90000) }, guided, 300);
     assert(cut.rows[1].partial && cut.rows[2].status === "skipped", "Stopped early: partial and skipped segments");
     assert(RA.segmentTarget({ type: "run", intensity: "Comfortably hard — short phrases only" }).kind === "tempo"
@@ -265,4 +268,18 @@ function RA_TRIM(run, ms) { return RunAnalysis.trimRun(run, ms); }
     const old = [run(40, [500, 500, 500], 30), run(41, [500, 500, 500], 30), run(42, [500, 500, 500], 30), run(43, [500, 500, 500], 30)];
     // Last 6: the 4 recent ones and the 2 newest old ones (all 8 would give 470)
     assert(RA.usualKmSplits([...runs, ...old], now)[0] === 435, "Only your last 6 runs count");
+})();
+
+(function testEffortsFollowLateWeather() {
+    const RA = RunAnalysis;
+    const now = Date.UTC(2026, 10, 1);
+    // Three even runs with a point every 100 m; the weather comes later
+    const runs = [1, 2, 3].map(i => {
+        const startTime = now - i * 86400000;
+        return { runId: `late-${i}`, startTime, endTime: startTime + 1200000, distance: 4000, time: 1200, pace: 300,
+            timeSeries: Array.from({ length: 41 }, (_, k) => ({ distance: k * 100, time: k * 30000 })) };
+    });
+    const before = RA.speedCurve(runs, now)(600);
+    const hot = runs.map(r => Object.assign({}, r, { weather: { feelsC: 38 } }));
+    assertApprox(before / RA.speedCurve(hot, now)(600), 1.08, 0.002, "Best efforts are counted again once a run's weather arrives");
 })();

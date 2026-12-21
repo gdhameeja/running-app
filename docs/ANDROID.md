@@ -137,7 +137,8 @@ Filled in afterwards by `enrich.js` (old runs too, 25 per app start):
   at the start (Open-Meteo forecast API for recent runs, its archive for older ones).
 - `hr`: `{ samples: [[ms since startTime, bpm]], avg, max }` from Health Connect,
   whatever the watch app wrote there (Zepp Life does). Retried for 3 days,
-  as watches sync late.
+  as watches sync late; `partial` marks one that stops over 90 s before the end,
+  which is asked for again.
 
 Tune-In uses these: each past run counts as if flat and cool, today's target is
 set for your typical route and today's heat, and a Tune-In you hit with heart
@@ -150,6 +151,11 @@ Guided segments can carry `label` and `say` (their own name and spoken words;
 Fun Run games and bursts) and `role` plus `pace` (s/km; Tune-In). `RunEngine.tickGuided` honours them; for paced segments the coach
 (`PaceCoach.kt`) speaks the announcement.
 
+Course sessions get your own paces when they start (`fitSession`): your 5K pace for
+today's heat times the ranges the workout report judges by, spoken and on the screen.
+Easy parts get a limit ("no quicker than"), harder ones a pace to aim for. Warm-ups,
+cool-downs, recoveries and walks are never judged too slow, because walking them is fine.
+
 **Tune-In** is not a course: the card on the Courses tab plans a run each
 time from your last 10 runs (it needs 5). The main set averages a few percent
 quicker than your usual pace, reached with pushes, surges, floats and
@@ -157,7 +163,8 @@ recoveries, and capped by your speed curve. The step grows after a
 Tune-In run you hit and shrinks after one you missed (`run.guided.tuneIn`
 keeps the plan). During the run, pace is checked every 40 s over the last minute
 of the part, and "quicker" or "ease back" is only said when the part as a whole is
-on that side of its target too (the pace on screen is the last 20 s). Two missed
+on that side of its target too (the pace on screen is the last 20 s). "Save a bit"
+is said once a push at most, and never on the last. Two missed
 parts in a row make the rest 4% gentler. Paces are capped by your speed curve: your second-best stretch of 2-45
 minutes across recent runs (as if flat and cool; `RunAnalysis.speedCurve`), so a part is never asked to
 go quicker than you've run for that long; with under 3 GPS runs, by your

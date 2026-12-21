@@ -513,6 +513,7 @@ const RunDetail = (() => {
         };
         const dur = (ms) => ms >= 60000 && ms % 60000 === 0 ? `${ms / 60000} min` : formatTime(Math.round(ms / 1000));
         const range = (r) => r.lo == null ? r.target.label
+            : r.target.open ? `${r.target.label}: ${formatPace(r.lo)} or slower`
             : r.lo <= 0 ? `${r.target.label}: under ${formatPace(r.hi)}` : `${r.target.label}: ${formatPace(r.lo)}–${formatPace(r.hi)}`;
         let summary = rep.judged ? `<b>${rep.onTarget} of ${rep.judged}</b> segments on target.` : "";
         if (rep.fade != null && Math.abs(rep.fade) >= 5) {

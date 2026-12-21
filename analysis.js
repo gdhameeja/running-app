@@ -359,12 +359,15 @@ const RunAnalysis = (() => {
 
     // { seconds: quickest pace (s/km) over any stretch that long } for one run, as if flat and cool
     function bestEfforts(r) {
-        const key = `${r.runId}:${r.time}:${r.distance}`;
+        if (!(r.distance > 0) || !(r.time > 0)) return {};
+        // Hills and weather arrive a while after the run (enrich.js), so what they
+        // make of it is part of the key
+        const flat = normalSpeed(r) / (r.distance / r.time);
+        const key = `${r.runId}:${r.time}:${r.distance}:${flat}`;
         if (effortCache.has(key)) return effortCache.get(key);
         const series = seriesForRun(r);
         const out = {};
-        if (series && series.length > 10 && r.distance > 0 && r.time > 0) {
-            const flat = normalSpeed(r) / (r.distance / r.time);
+        if (series && series.length > 10) {
             const T = series[series.length - 1].time;
             for (const d of CURVE_S) {
                 if (T < d * 1000) break;
@@ -501,7 +504,7 @@ const RunAnalysis = (() => {
         if (seg.type === "play" || seg.type === "stride") return { kind: "feel", label: seg.label || "Play" };
         const t = (seg.intensity || "").toLowerCase();
         if (seg.type === "rest") return { kind: "rest", label: "Rest" };
-        if (seg.type === "walk") return { kind: "walk", label: "Brisk walk", absolute: [450, 780] };
+        if (seg.type === "walk") return { kind: "walk", label: "Brisk walk", absolute: [450, 780], open: true };
         if (seg.type === "sprint" || t.includes("all-out")) return { kind: "sprint", label: "Faster than 5K pace", range: [0, 0.97] };
         if (t.includes("fartlek") || t.includes("by feel")) return { kind: "feel", label: "By feel" };
         if (t.includes("marathon")) return { kind: "marathon", label: "Marathon pace", range: [1.1, 1.24] };
@@ -513,7 +516,8 @@ const RunAnalysis = (() => {
                 : { kind: "hard", label: "Hard", range: [0.95, 1.08] };
         }
         if (t.includes("comfortably hard") || t.includes("tempo")) return { kind: "tempo", label: "Tempo", range: [1.03, 1.16] };
-        if (seg.type === "jog" || seg.type === "warmup" || seg.type === "cooldown") return { kind: "easy", label: "Easy jog", range: [1.2, 1.7] };
+        // Warm-ups, cool-downs and recoveries may be walked, so they're never too slow (`open`)
+        if (seg.type === "jog" || seg.type === "warmup" || seg.type === "cooldown") return { kind: "easy", label: "Easy jog", range: [1.2, 1.7], open: true };
         if (t.includes("zone 2") || t.includes("conversational") || t.includes("easy")) return { kind: "easy", label: "Easy", range: [1.18, 1.5] };
         return { kind: "unknown", label: seg.intensity || "" };
     }
@@ -548,7 +552,7 @@ const RunAnalysis = (() => {
             if (target.kind === "rest") row.status = row.distance < 30 ? "ok" : "moved";
             else if (row.paceSec == null) row.status = "stood";
             else if (lo == null) row.status = "info";
-            else row.status = row.paceSec < lo ? "fast" : row.paceSec > hi ? "slow" : "ok";
+            else row.status = row.paceSec < lo ? "fast" : row.paceSec > hi && !target.open ? "slow" : "ok";
             return row;
         });
 

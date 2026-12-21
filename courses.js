@@ -104,19 +104,23 @@ function hiitExpertSessions() {
 
 // ─── Fat Burn Zone 2 ───────────────────────────────────────────────────────────
 
+const ZONE_2 = "Zone 2: easy, you can chat in full sentences";
+
 function fatBurnBeginnerSessions() {
     const s = [];
     for (let w = 1; w <= 8; w++) {
-        const duration = 20 + (w - 1) * 5;
+        // 20 min to 38: a tenth or so more each week, not a quarter
+        const duration = Math.round(20 + (w - 1) * 2.5);
         for (let d = 1; d <= 3; d++) {
             if (d === 2 && w >= 4) {
+                const rounds = Math.floor(duration / 7);
                 s.push(session(w, d, `Walk/Run Mix W${w}`, "easy",
-                    `${duration} min alternating 5 min run / 2 min walk`,
-                    [warmup(5), ...repeat(Math.floor(duration / 7), easy(5), walk(2)), cooldown(5)]));
+                    `${rounds * 7} min alternating 5 min run / 2 min walk`,
+                    [warmup(5), ...repeat(rounds, easy(5), walk(2)), cooldown(5)]));
             } else {
                 s.push(session(w, d, `Zone 2 Run W${w}`, "easy",
-                    `${duration} min at 60-70% max HR`,
-                    [warmup(5), seg("run", duration, "Zone 2: 60-70% max HR, can hold conversation"), cooldown(5)]));
+                    `${duration} min easy enough to chat`,
+                    [warmup(5), seg("run", duration, ZONE_2), cooldown(5)]));
             }
         }
     }
@@ -140,7 +144,7 @@ function fatBurnIntermediateSessions() {
             } else {
                 s.push(session(w, d, `Zone 2 W${w}D${d}`, "easy",
                     `${z2Duration} min zone 2`,
-                    [warmup(5), seg("run", z2Duration, "Zone 2: 60-70% max HR"), cooldown(5)]));
+                    [warmup(5), seg("run", z2Duration, ZONE_2), cooldown(5)]));
             }
         }
     }
@@ -163,7 +167,7 @@ function fatBurnExpertSessions() {
             } else {
                 s.push(session(w, d, `Zone 2 W${w}D${d}`, "easy",
                     `${z2Duration} min zone 2`,
-                    [warmup(5), seg("run", z2Duration, "Zone 2: 60-70% max HR"), cooldown(5)]));
+                    [warmup(5), seg("run", z2Duration, ZONE_2), cooldown(5)]));
             }
         }
     }
@@ -753,6 +757,32 @@ function adaptFunRun(sess, weather, hour) {
     return { session: out, notes };
 }
 
+// ─── Your own paces ────────────────────────────────────────────────────────────
+
+const SEGMENT_SPOKEN = { warmup: "Warm up", run: "Run", jog: "Jog", cooldown: "Cool down" };
+
+// A session with today's paces for you in its words and on the screen, from your 5K
+// pace for the day (s/km, RunAnalysis.fiveKOnDay): the same ranges the workout report
+// judges by. Easy parts get a limit, since easy running is run too fast far more than
+// too slow; the harder ones a pace to aim for. A copy; the same session without a pace.
+function fitSession(sess, p5, targetOf = RunAnalysis.segmentTarget) {
+    if (!(p5 > 0)) return sess;
+    let cruised = false;
+    const segments = sess.segments.map(x => {
+        const t = targetOf(x);
+        if (!SEGMENT_SPOKEN[x.type] || x.duration < 1 || !t.range || !(t.range[0] > 0)) return x;
+        const easyPart = t.kind === "easy";
+        const pace = Math.round((easyPart ? t.range[0] : (t.range[0] + t.range[1]) / 2) * p5 / 5) * 5;
+        const said = `${easyPart ? "No quicker than" : "Around"} ${spokenPace(pace)}.`;
+        const out = Object.assign({}, x, { intensity: `${x.intensity} · ${easyPart ? `${coachPace(pace)} /km or slower` : `around ${coachPace(pace)} /km`}` });
+        if (!x.say) out.say = `${SEGMENT_SPOKEN[x.type]}. ${x.intensity}. ${said} ${spokenDuration(Math.round(x.duration * 60))}.`;
+        // Fun Runs say it once, on the first cruise
+        else if (x.label === "Easy cruise" && !cruised) { out.say = `${x.say} ${said}`; cruised = true; }
+        return out;
+    });
+    return Object.assign({}, sess, { segments });
+}
+
 // ─── Export ────────────────────────────────────────────────────────────────────
 
 const COURSES = [
@@ -809,11 +839,11 @@ const COURSES = [
         name: "Fat Burn Zone 2",
         icon: "🔥",
         shortDescription: "Aerobic base & fat oxidation",
-        description: "Based on 80/20 training. Zone 2 (60-70% max HR) maximises fat oxidation — 60-80% of calories from fat.",
+        description: "Based on 80/20 training. Zone 2 is running easy enough to chat in full sentences, which burns mostly fat and builds endurance. Go by the pace and the talking, not a heart rate percentage: running that easy can still read well above 70% of your maximum.",
         levels: {
             beginner: {
                 duration: 8, sessionsPerWeek: 3,
-                description: "20-30 min easy runs, +5 min/week",
+                description: "30-48 min with warm-up and cool-down, 2-3 min longer each week",
                 sessions: fatBurnBeginnerSessions()
             },
             intermediate: {

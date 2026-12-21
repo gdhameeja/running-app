@@ -19,6 +19,9 @@ const Enrich = (() => {
     const PER_PASS = 25;
     // The watch may sync to Health Connect a while after the run; give up after this
     const HR_WAIT_MS = 3 * 86400000;
+    // The watch sends a reading a minute or more often, so heart rate that stops
+    // earlier than this before the end is a sync caught halfway
+    const HR_TAIL_MS = 90000;
     const RECENT_MS = 80 * 86400000;
     const REFRESH_MS = 3600000;
 
@@ -31,11 +34,12 @@ const Enrich = (() => {
     function getJson(url) {
         const ctl = new AbortController();
         const timer = setTimeout(() => ctl.abort(), 20000);
+        // The timer runs until the body is in: a stalled download would otherwise
+        // hold up every pass after it until the app restarts
         return fetch(url, { signal: ctl.signal }).then(res => {
-            clearTimeout(timer);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             return res.json();
-        }, err => { clearTimeout(timer); throw err; });
+        }).finally(() => clearTimeout(timer));
     }
 
     // Points along the route every 100 m: [[distance m, lat, lng], ...]
@@ -107,12 +111,16 @@ const Enrich = (() => {
         const end = run.endTime || run.startTime + run.time * 1000;
         return NativeTracker.healthHeartRate(run.startTime, end).then(samples => {
             if (!samples.length) return Date.now() - end > HR_WAIT_MS ? { samples: [], none: true } : null;
+            const have = run.hr && run.hr.samples ? run.hr.samples.length : 0;
+            if (have && samples.length <= have) return null; // nothing new since last time
             const bpm = samples.map(x => x[1]);
             return {
                 source: "health-connect",
                 samples: samples.map(([t, b]) => [t - run.startTime, b]),
                 avg: Math.round(bpm.reduce((s, x) => s + x, 0) / bpm.length),
                 max: Math.max(...bpm),
+                // Asked for again until the rest is there (or HR_WAIT_MS is up)
+                partial: end - samples[samples.length - 1][0] > HR_TAIL_MS || undefined,
             };
         });
     }
@@ -123,7 +131,8 @@ const Enrich = (() => {
         if (!run.endTime || !(run.distance > 0)) return out;
         if (!run.elevation) out.push(["elevation", elevation]);
         if (!run.weather) out.push(["weather", weather]);
-        if (!run.hr && health.granted) out.push(["hr", heartRate]);
+        const halfHr = run.hr && run.hr.partial && Date.now() - run.endTime < HR_WAIT_MS;
+        if ((!run.hr || halfHr) && health.granted) out.push(["hr", heartRate]);
         return out;
     }
 
@@ -253,7 +262,7 @@ const Enrich = (() => {
     }
 
     return {
-        init, pass, afterRun, connectHealth, dailyHealth, refreshHealth, refreshReadiness, todayWeather, suggest, routePoints, weather,
+        init, pass, afterRun, connectHealth, dailyHealth, refreshHealth, refreshReadiness, todayWeather, suggest, routePoints, weather, heartRate, missing,
         healthState: () => health,
         readinessNow: () => readiness && Date.now() - readiness.at < 6 * 3600000
             ? { sleepMin: readiness.sleepMin, restingHr: readiness.restingHr, baseline: readiness.baseline, suggested: readiness.feel } : null,

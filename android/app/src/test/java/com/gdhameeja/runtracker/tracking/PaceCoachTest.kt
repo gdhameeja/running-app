@@ -56,7 +56,7 @@ class PaceCoachTest {
         assertEquals(4, nags.size)
         assertTrue(nags.all { it.startsWith("A little quicker. Aim for 6 minutes") })
 
-        val fast = PaceCoach(listOf(part("push", 60, 330.0)))
+        val fast = PaceCoach(listOf(part("push", 60, 330.0), part("push", 60, 330.0)))
         val f = fast.leg(0, 0, 0.0, 60_000, 290.0).said
         assertEquals(2, f.size)
         assertTrue(f[1].second.startsWith("Strong!"))
@@ -114,6 +114,21 @@ class PaceCoachTest {
         val c = PaceCoach(listOf(part("push", 240, 400.0)))
         val said = c.runPart(145 to 372.0, 25 to 440.0, 55 to 385.0)
         assertTrue(said.toString(), said.none { "uicker" in it || "Pick it up" in it })
+    }
+
+    @Test
+    fun saveABitIsSaidOnceAPushAndNeverOnTheLast() {
+        val c = PaceCoach(listOf(part("push", 240, 400.0), part("recover", 60, 480.0), part("push", 240, 400.0),
+            part("recover", 60, 480.0), part("push", 240, 400.0), part("cooldown", 60, null)))
+        var t = 0L
+        var d = 0.0
+        val strong = (0..4).map { i ->
+            val leg = c.leg(i, t, d, if (i % 2 == 0) 240_000 else 60_000, if (i % 2 == 0) 360.0 else 480.0)
+            t = leg.endT
+            d = leg.endD
+            leg.said.count { it.second.startsWith("Strong!") }
+        }
+        assertEquals(listOf(1, 0, 1, 0, 0), strong)
     }
 
     @Test

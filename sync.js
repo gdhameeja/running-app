@@ -298,6 +298,7 @@ const CloudSync = (() => {
                 save({ lastSyncAt: startedAt, lastError: null });
                 if (res.pulled) {
                     renderHomeRecent();
+                    if (typeof Today !== "undefined") Today.render();
                     if (document.getElementById("tab-history").classList.contains("active")) renderHistory();
                 }
                 return res;

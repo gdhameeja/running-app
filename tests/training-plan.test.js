@@ -109,6 +109,20 @@ const { assert, assertApprox, fakeRuns, sampleRun } = require("./helpers");
     const light = Object.assign(sess(mon + 9 * 3600000), { activity: "strength", light: true, distance: 0 });
     assert(TP.streak(p0, [light], mon + DAY).done === 0, "Foot core doesn't count as a session");
 
+    // Going from 5 sessions a week to 9: the weeks before keep the target they had
+    const busier = Object.assign({}, p0, { runDays: [0, 1, 2, 3, 5, 6], gymDays: [0, 2, 4] });
+    const kept = TP.keepPast(p0, busier, mon + DAY);
+    assert(TP.streak(busier, hist, mon + DAY).streak === 0 && TP.streak(kept, hist, mon + DAY).streak === TP.streak(p0, hist, mon + DAY).streak && TP.streak(p0, hist, mon + DAY).streak > 0, "Changing your week doesn't undo the streak");
+    assert(TP.weekTarget(kept, mon) === 9 && TP.weekTarget(kept, WR.addWeeks(mon, -1)) === TP.weekTarget(p0, mon), "This week has the new days, last week the old ones");
+    assert(TP.keepPast(p0, Object.assign({}, p0, { remind: false }), mon + DAY).weeks === p0.weeks, "Other changes leave past weeks alone");
+
+    // Sunday's long run, done in the morning, doesn't make Sunday's plan longer
+    const sun = mon + 6 * DAY;
+    const soFar = runs.concat(run(mon + 3 * DAY, 5, 30));
+    const ahead = TP.dayPlan(plan, sun + 12 * 3600000, ctx(0, { runs: soFar, now: sun + 6 * 3600000 }));
+    const after = TP.dayPlan(plan, sun + 12 * 3600000, ctx(0, { runs: soFar.concat(run(sun + 7 * 3600000, 10, 62)), now: sun + 20 * 3600000 }));
+    assert(ahead.role === "long" && ahead.title === after.title, `Today's plan stays put once it's run (${ahead.title} / ${after.title})`);
+
     // Paces move only when you say so
     const anchored = Object.assign({}, plan, { p5: 400, p5Basis: "flat", p5At: mon - 30 * DAY });
     const quick = runs.concat([run(mon - DAY, 5, 25, { guided: { plan: { role: "quality" } } }), run(mon - 2 * DAY, 5, 25, { guided: { plan: { role: "quality" } } })]);

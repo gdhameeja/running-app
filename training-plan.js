@@ -72,6 +72,16 @@ const TrainingPlan = (() => {
         return { runDays: (w && w.runDays) || plan.runDays, gymDays: (w && w.gymDays) || plan.gymDays };
     }
 
+    // `next` (the plan with new usual days) with the weeks before this one kept at
+    // the days they had, so changing your week doesn't rewrite past weeks of the streak
+    function keepPast(old, next, now) {
+        if (!old || (String(old.runDays) === String(next.runDays) && String(old.gymDays) === String(next.gymDays))) return next;
+        const R = wr();
+        const weeks = Object.assign({}, next.weeks);
+        for (let m = R.monday(old.startedAt); m < R.monday(now); m = R.addWeeks(m, 1)) weeks[R.dayKey(m)] = weekDays(old, m);
+        return Object.assign({}, next, { weeks });
+    }
+
     // What each run day of a week is for: { day: "long" | "quality" | "easy" }
     function roles(runDays, goal) {
         const days = [...runDays].sort((a, b) => a - b);
@@ -225,7 +235,11 @@ const TrainingPlan = (() => {
         const goal = GOALS[plan.goal] || GOALS.fitter;
         const w = weekInfo(plan, monday);
         const notes = [];
-        const base = baseline(ctx.runs || [], Math.min(day, ctx.now));
+        // From the runs before that day: today's own run mustn't move today's plan
+        const seenAt = Math.min(day, ctx.now);
+        const before = Math.min(new Date(day).setHours(0, 0, 0, 0), ctx.now);
+        const base = baseline(ctx.runs || [], before);
+        if (base.daysSinceRun != null) base.daysSinceRun += (seenAt - before) / DAY;
         const runWalk = !!plan.runWalk;
         const sick = plan.sickUntil && plan.sickUntil > day;
         const isToday = !!ctx.today;
@@ -412,7 +426,7 @@ const TrainingPlan = (() => {
     }
 
     return {
-        ID, GOALS, easySession, DAY_NAMES, LONG_SPIKE, defaults, gymDaysFor, weekDays, roles, baseline, paces,
+        ID, GOALS, easySession, DAY_NAMES, LONG_SPIKE, defaults, gymDaysFor, weekDays, keepPast, roles, baseline, paces,
         dayPlan, week, weekInfo, strengthWeek, doneOn, weekTarget, streak, comeback, paceSuggestion, usualTime, nextReminder,
     };
 })();

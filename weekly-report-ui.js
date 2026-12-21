@@ -193,7 +193,7 @@ const WeekReport = (() => {
         on("wr-pause", "click", () => {
             record.paused = !record.paused;
             const start = record.weekStart;
-            store().then(() => load(start, true)).then(store).then(render).then(renderCards);
+            store().then(() => load(start, true)).then(store).then(render).then(renderCards).then(() => Today.render());
         });
     }
 

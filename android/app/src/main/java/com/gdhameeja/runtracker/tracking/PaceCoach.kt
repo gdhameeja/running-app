@@ -83,6 +83,9 @@ class PaceCoach(private val segments: List<GuidedSegment>) {
     private var segStartDist = 0.0
     private var nextCheckAt = 0L
     private var lastStatus: String? = null
+    /** "Save a bit" is said once a push, and not on the last one: there's nothing left to save for. */
+    private val lastPush = segments.indexOfLast { it.role == "push" }
+    private var saidStrong = false
     /** "slow", "on", "fast", or null when there's no pace to judge. */
     var status: String? = null
         private set
@@ -115,6 +118,7 @@ class PaceCoach(private val segments: List<GuidedSegment>) {
         segStartDist = dist
         nextCheckAt = t + FIRST_CHECK_MS
         lastStatus = null
+        saidStrong = false
         status = null
         if (s != null) said += announcement(s, pace(index))
         return said
@@ -205,8 +209,9 @@ class PaceCoach(private val segments: List<GuidedSegment>) {
                 recent > target * 1.15 -> "Pick it up when you're ready. Aim for $p."
                 else -> "A little quicker. Aim for $p."
             }
-            status == "fast" && s.role in NAG_FAST ->
-                if (s.role == "push") "Strong! $p is enough, save a bit." else "Ease back a touch, to $p. Save it for the pushes."
+            status == "fast" && s.role == "push" ->
+                if (saidStrong || seg == lastPush) null else "Strong! $p is enough, save a bit.".also { saidStrong = true }
+            status == "fast" && s.role in NAG_FAST -> "Ease back a touch, to $p. Save it for the pushes."
             status == "on" && lastStatus != "on" ->
                 if (lastStatus != null) "That's it, right on pace." else "On pace. Hold it there."
             else -> null
