@@ -168,3 +168,53 @@ const { assert, assertApprox, fakeRuns, sampleRun } = require("./helpers");
     const weekTally = WR.tally([Object.assign(sess(mon + 9 * 3600000), { activity: "strength", light: true, exercises: [] })], mon);
     assert(weekTally.strengthDays === 0, "The weekly report doesn't count foot core as a strength day");
 })();
+
+(function testRaceDayAndDistanceReps() {
+    const TP = require("../training-plan.js");
+    const DAY = 86400000, mon = new Date(2026, 10, 9).getTime();
+    const run = (i) => ({ runId: i, startTime: mon - i * 3 * DAY, endTime: mon - i * 3 * DAY + 1500000, distance: 5000, time: 1500, pace: 300 });
+    const runs = [1, 2, 3, 4].map(run);
+    const raceDate = mon + 5 * DAY + 9 * 3600000;
+    const race = (goal, extra = {}, ctx = {}) => TP.dayPlan(Object.assign(TP.defaults(mon), { goal, raceDate }, extra), raceDate, Object.assign({ runs, now: raceDate, p5: 300, feel: "normal", today: true }, ctx));
+    const five = race("5k");
+    assert(five.session.segments.length === 5 && five.session.segments.every(s => s.distanceM === 1000 && s.role === "race" && s.pace === 300), "5K: five kilometres, each at the pace you can hold for it");
+    assert(five.session.race.targetS === 1500 && /25:00/.test(five.about) && five.session.plan.role === "race", `...with the finish time as the target (${five.about})`);
+    const ten = race("10k");
+    assert(ten.session.segments.length === 10 && ten.session.segments[0].pace > 305 && ten.session.segments[0].pace < 320, "10K: slower than 5K pace");
+    const half = race("half"), hs = half.session.segments;
+    assert(hs.length === 21 && Math.abs(hs.reduce((a, s) => a + s.distanceM, 0) - 21097.5) < 0.01 && hs[20].distanceM > 1000, "Half: the last 97 metres go with the last kilometre");
+    assert(/^1:\d\d:\d\d/.test(/Target: (\S+),/.exec(half.about)[1]), `...and an hour and more reads as one (${half.about})`);
+    const hot = race("5k", {}, { weather: { feelsC: 33 } });
+    assert(hot.session.race.targetS > 1580 && hot.notes.some(n => /6% slower/.test(n)), "Heat slows the target, and it says so");
+    const goal = race("5k", { raceGoalS: 1440 }, { weather: { feelsC: 33 } });
+    assert(goal.session.race.targetS === 1440 && !goal.notes.some(n => /heat/.test(n)), "Your own goal time is kept as it is");
+
+    // Up for 2.5 km, down for 2.5 km, on a course GPS measured a little long
+    const points = Array.from({ length: 52 }, (_, i) => [i * 100, i <= 25 ? i * 3 : Math.max(0, 150 - i * 3)]);
+    const hilly = race("5k", { raceCourse: { name: "Hill", points } }).session;
+    const p = hilly.segments.map(s => s.pace);
+    assert(p[0] > 320 && p[4] < 290 && /Uphill/.test(hilly.segments[1].say) && /Downhill/.test(hilly.segments[4].say), `Hills: slower up, quicker down (${p})`);
+    assert(race("10k", { raceCourse: { name: "Hill", points } }).session.segments[0].pace === ten.session.segments[0].pace, "A course for another distance isn't used");
+    const sameTime = race("5k", { raceCourse: { name: "Hill", points }, raceGoalS: 1500 }).session;
+    assert(Math.abs(sameTime.race.targetS - 1500) <= 3 && sameTime.segments[0].pace > sameTime.segments[4].pace, "With a goal time, hills move the kilometres, not the finish");
+    assert(race("fitter").session === null && race("5k", {}, { runs: [], p5: null }).session === null, "No race distance, or nothing to go on: a plain run");
+    assert(TP.parseGoalTime("24:30", 5000) === 1470 && TP.parseGoalTime("1:55", 21097.5) === 6900 && TP.parseGoalTime("1:55:00", 21097.5) === 6900 && TP.parseGoalTime("3:00", 5000) === null, "Goal times: 24:30, 1:55 for a half, and nothing impossible");
+
+    // Interval reps of a real distance, the same work whichever you pick
+    const quality = (plan, p5 = 300) => {
+        for (let w = 0; w < 3; w++) for (let d = 0; d < 7; d++) {
+            const t = mon + (w * 7 + d) * DAY + 9 * 3600000;
+            const x = TP.dayPlan(Object.assign(TP.defaults(mon), plan), t, { runs, now: mon, p5, feel: "normal", today: false });
+            if (/^Intervals/.test(x.title)) return x;
+        }
+        return null;
+    };
+    const reps = (x) => x.session.segments.filter(s => s.distanceM);
+    const work = (x) => reps(x).reduce((a, s) => a + s.duration, 0);
+    const auto = quality({ goal: "5k" });
+    assert(reps(auto).length === 3 && reps(auto).every(s => s.distanceM === 800 && s.pace === 295), `Intervals are 800 m reps for a 5:00 /km 5K (${auto.title})`);
+    assert(reps(quality({ goal: "5k" }, 390)).every(s => s.distanceM === 600) && reps(quality({ goal: "5k" }, 260)).every(s => s.distanceM === 1000), "...600 m at 6:30 and 1 km at 4:20, so a rep takes about 4 minutes either way");
+    const four = quality({ goal: "5k", repM: 400 });
+    assert(reps(four).length > reps(auto).length && reps(four)[0].pace < 295 && Math.abs(work(four) - work(auto)) <= 3, `400s: more of them, a little quicker, for the same work (${work(four).toFixed(1)} and ${work(auto).toFixed(1)} min)`);
+    assert(quality({ goal: "5k" }, null) === null || reps(quality({ goal: "5k" }, null)).every(s => !s.pace), "Without a 5K, by feel");
+})();

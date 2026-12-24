@@ -239,3 +239,13 @@ const pushEx = { id: "pushup", name: "Push-up", sets: 3, repLow: 8, repHigh: 12,
     const fast = Array.from({ length: 5 }, (_, i) => Object.assign(sampleRun(900, now - (i + 1) * 86400000), { activity: "walk" }));
     assert(TuneInPlanner.plan(fast, now).ready === false, "...or Tune-In's learning");
 })();
+
+(function testMissedTwiceAtTheVeryBottom() {
+    const SP = require("../strength-plan.js");
+    const push = SP.PRESETS.find(p => p.id === "push");
+    const on = (day, target, reps) => ({ activity: "strength", startTime: day, endTime: day + 1, exercises: [{ id: "push", level: 0, sets: reps.map(r => ({ weight: 0, reps: r, target })) }] });
+    let t = SP.target(push, [on(1, 6, [4, 4, 4]), on(2, 6, [4, 4, 3])]);
+    assert(t.level === 0 && t.reps === 6 && t.action === "hold" && !/fewer/.test(t.why), `Easiest step, fewest reps, missed twice: doesn't promise fewer (${t.why})`);
+    t = SP.target(push, [on(1, 9, [8, 7, 7]), on(2, 9, [8, 7, 7])]);
+    assert(t.reps === 7 && /fewer reps/.test(t.why), "...but does take reps off while there are some to take");
+})();

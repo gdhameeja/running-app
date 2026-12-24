@@ -162,9 +162,9 @@ function renderSessionList(course, levelKey, progress) {
                 const shown = sess.type === "fun" ? sess.segments.filter(s => s.label !== "Easy cruise") : sess.segments;
                 segmentsHtml = '<div class="sc-segments">' +
                     shown.map(s => {
-                        const durStr = s.duration >= 1
+                        const durStr = RunAnalysis.segmentMetres(s) || (s.duration >= 1
                             ? `${Math.round(s.duration)} min`
-                            : `${Math.round(s.duration * 60)}s`;
+                            : `${Math.round(s.duration * 60)}s`);
                         return `<span class="sc-segment seg-${s.type}">${s.label || s.type} ${durStr}</span>`;
                     }).join("") + "</div>";
             }

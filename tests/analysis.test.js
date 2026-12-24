@@ -294,3 +294,55 @@ function RA_TRIM(run, ms) { return RunAnalysis.trimRun(run, ms); }
     assert(RA.timeAtDistance(RA.sliceSeries(ts, best.startM), 1000) === best.timeMs, "...and its ghost runs exactly that time");
     assert(JSON.stringify(RA.mergeSpans([[5, 9], [0, 6], [9, 12], [1, 2]])) === "[[0,9],[9,12]]", "Overlapping spans are joined, ones that only touch kept");
 })();
+
+(function testRepsByDistance() {
+    const RA = require("../analysis.js");
+    const S = (type, duration, extra = {}) => Object.assign({ type, duration, role: type === "sprint" ? "cruise" : "recover", pace: type === "sprint" ? 280 : null, intensity: "" }, extra);
+    const segments = [S("warmup", 1), S("sprint", 2, { distanceM: 400 }), S("jog", 1.5), S("sprint", 2, { distanceM: 400 }), S("cooldown", 1)];
+    // Steady 4 m/s; the first rep took 100 s, the second 110 s
+    const session = (startTime, marks, time) => ({ runId: startTime, startTime, endTime: startTime + 1, distance: time * 4, time, guided: { segments }, guidedMarks: marks,
+        track: Array.from({ length: time + 1 }, (_, i) => [i * 1000, i * 4, 52, 4]) });
+    const marks = [5000, 65000, 165000, 255000, 365000, 425000];
+    const run = session(2000, marks, 430);
+    const rep = RA.guidedReport(run, run.guided, 300);
+    assert(rep.rows[1].durationMs === 100000 && rep.rows[3].startMs === 255000 && Math.round(rep.rows[1].paceSec) === 250, "The report times each rep as it was run, not as planned");
+    assert(rep.rows.every(r => !r.partial), "A finished session has no part cut short");
+    const reps = RA.repTimes(run);
+    assert(reps.metres === 400 && reps.secs.join() === "100,110" && reps.of === 2 && reps.avg === 105, "Rep times come from when each one ended");
+    const short = session(3000, marks.slice(0, 4), 300);
+    const srep = RA.guidedReport(short, short.guided, 300);
+    assert(srep.rows[3].partial && srep.rows[4].status === "skipped" && RA.repTimes(short).secs.join() === "100", "Stopped in a rep: it's cut short, and not counted");
+    const last = RA.lastSameReps([session(1000, marks.map(m => m + 1000), 440), run, short], short);
+    assert(last.run === run, "Compares with the last session of the same reps");
+    assert(RA.repTimes({ guided: { segments } }) === null && RA.lastSameReps([run], { startTime: 9, guided: { segments: [S("sprint", 3)] } }) === null, "Timed sessions have no reps to compare");
+    const lost = session(4000, marks, 430);
+    lost.track = lost.track.map(p => [p[0], p[0] <= 65000 ? p[1] : p[0] < 165000 ? 260 : p[1] - 400, p[2], p[3]]);
+    assert(RA.repTimes(lost).secs.join() === "110", "A rep the clock ended because GPS was gone doesn't count");
+})();
+
+(function testTrimTakesGamesWithIt() {
+    const RA = require("../analysis.js");
+    const g = (game, duration, extra) => Object.assign({ type: game === "walk" ? "walk" : "stride", duration, game: game === "walk" ? undefined : game }, extra);
+    // From 5 s: burst to 25, walk to 85, chase to 145, burst to 165, chase to 225, finish to 245
+    const segments = [g("burst", 1 / 3), g("walk", 1), g("chase", 1), g("burst", 1 / 3), g("chase", 1), g("finish", 1 / 3)];
+    const run = {
+        runId: 1, startTime: 0, endTime: 250000, distance: 750, time: 250, guided: { segments },
+        track: Array.from({ length: 251 }, (_, i) => [i * 1000, i * 3, 52, 4]),
+        funResults: { bursts: [[0, 240], [3, 200]], finish: 210, escaped: 1, caught: 1, steps: [] },
+        coachLog: [[130000, "The dog caught you! Shake it off. You'll get away next time."], [225000, "You got away! Back to easy."]],
+    };
+    const cut = RA.trimRun(run, 150000).funResults;
+    assert(cut.bursts.length === 1 && cut.bursts[0][0] === 0, "A burst from the part you cut is gone from the records");
+    assert(cut.finish === null && cut.caught === 1 && cut.escaped === 0, "...and so are the finish and the chase after it");
+    const most = RA.trimRun(run, 247000).funResults;
+    assert(most.bursts.length === 2 && most.finish === 210 && most.escaped === 1 && most.caught === 1, "Cutting only what came after the games keeps them all");
+    assert(run.funResults.bursts.length === 2, "The run itself isn't changed until you save");
+})();
+
+(function testCourseFromGpx() {
+    const RA = require("../analysis.js");
+    const pts = Array.from({ length: 11 }, (_, i) => `<trkpt lon="4.0" lat="${52 + i * 0.001}"><ele>3</ele></trkpt>`).join("");
+    const s = RA.fromGpx(`<gpx><trk><trkseg>${pts}</trkseg></trk></gpx>`);
+    assert(s.length === 11 && Math.abs(s[10].distance - 1112) < 2, `A GPX course is measured along its points (${Math.round(s[10].distance)} m)`);
+    assert(RA.fromGpx("<gpx><wpt lat='1' lon='1'/></gpx>") === null && RA.fromGpx("hello") === null, "A file with no route is refused");
+})();

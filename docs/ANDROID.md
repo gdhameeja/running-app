@@ -37,6 +37,10 @@ This runs the JS tests and Kotlin unit tests, then writes
 The version is `1.<commit count>`, so a build of a later commit always
 installs over an earlier one.
 
+The browser tests (`tests/screens/`: taps, Back, moving between screens, with a stand-in
+for the service) run on GitHub before every release. On a laptop: `docker/test-screens.sh`,
+which caps what they may use.
+
 ## Releases (no cable)
 
 Every push to `main` builds the APK on GitHub (`.github/workflows/release.yml`)
@@ -120,6 +124,8 @@ Recorded during the run (web and service alike):
   "a little quicker" when you're slow at under 160 steps/min.
 - `pauses`: `[movingMs at the pause, ms paused]`, to line watch data up with moving time.
 - `coachLog`: `[movingMs, text]`, everything spoken.
+- `guidedMarks`: when each guided part began, then when the last one ended (moving ms),
+  for sessions with parts by distance.
 - `coachResults`: `{ eases, parts: [[segment index, target s/km, your s/km | null]] }` for Tune-In runs.
 
 Asked of you:
@@ -150,6 +156,12 @@ which Health Connect needs.
 Guided segments can carry `label` and `say` (their own name and spoken words;
 Fun Run games and bursts) and `role` plus `pace` (s/km; Tune-In). `RunEngine.tickGuided` honours them; for paced segments the coach
 (`PaceCoach.kt`) speaks the announcement.
+
+A segment with `distanceM` ends once you've covered that many metres; its duration is then
+only how long that should take, used on screen and when GPS is gone (a rep then ends by the
+clock). 5K Ready's 400 m and 1 km reps and the plan's intervals work this way. The moment
+you pass the distance is read off between the fixes either side of it, and the report uses
+those times (`guidedMarks`): rep times, and the last session with the same reps.
 
 Course sessions get your own paces when they start (`fitSession`): your 5K pace for
 today's heat times the ranges the workout report judges by, spoken and on the screen.
@@ -288,6 +300,15 @@ Agent Runner episode; `adaptFunRun` changes a session for heat, rain and dark, a
 stays about tracking. Easy runs by effort, one harder session a week
 (two at four or more runs), and a long run capped at 10% past your longest in the last
 30 days; four-week blocks with an easier fourth week; a two-week taper before a race.
+Intervals are reps of one distance (`repM`, else what takes you up to 4 and a half
+minutes at 5K pace), as many as make the same work at any pace.
+**Race day** (`raceDay`): with a race goal and date, the day's run is the race, a kilometre
+at a time. The target is your goal time, or what the speed curve says you can hold that long
+in today's heat. A course (one of your runs, or a GPX file, whose hills come from the same
+terrain model) moves each kilometre's pace for an even effort. There's no countdown;
+each kilometre says how you stand against the whole target, the coach never eases the
+race's paces, and at the distance the run goes on until you stop it, since GPS and the
+race rarely measure the same.
 Tired, unwell ("Not feeling 100%"), fatigue in the weekly report, or back from a break
 make today easier. Paces come from the predicted 5K stored on the plan and change only
 when you accept the suggestion. Plan runs are guided sessions (`courseId: "plan"`)
@@ -322,4 +343,6 @@ open it, because Health Connect only lets an app read while it's on screen, so t
 notification itself carries no numbers. `weekly-report.js` has the rules and
 `reports/Weekly running performance report.md` the research behind them. The alarm
 is inexact, so Android may deliver it a little late. It's set again on every launch
-and after it fires; after a phone restart it comes back the next time you open the app.
+and after it fires. A phone restart wipes alarms, so `WeeklyReportReceiver` keeps this one
+and the plan reminder in preferences and sets them again at boot; one that came due while
+the phone was off rings then if it still matters (`Reminders.kt`).

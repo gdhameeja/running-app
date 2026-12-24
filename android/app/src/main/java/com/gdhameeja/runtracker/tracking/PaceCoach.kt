@@ -38,13 +38,13 @@ class PaceCoach(private val segments: List<GuidedSegment>) {
         /** Below this (steps/min), "slow" becomes a cue about stride, not just pace. */
         const val SHORT_STRIDE_SPM = 160.0
         const val RESULT_MIN_MS = 20_000L
-        private val NAG_SLOW = setOf("settle", "cruise", "push")
-        private val NAG_FAST = setOf("settle", "cruise", "push", "float")
+        private val NAG_SLOW = setOf("settle", "cruise", "push", "race")
+        private val NAG_FAST = setOf("settle", "cruise", "push", "float", "race")
         private val EASED = setOf("settle", "cruise", "push", "surge", "float")
         private val JUDGED = setOf("settle", "cruise", "push")
         private val LABELS = mapOf(
             "warmup" to "Warm up", "settle" to "Settle in", "cruise" to "Steady", "push" to "Push",
-            "surge" to "Surge", "float" to "Float", "recover" to "Recover", "cooldown" to "Cool down",
+            "surge" to "Surge", "float" to "Float", "recover" to "Recover", "cooldown" to "Cool down", "race" to "Race",
         )
 
         fun isCoached(segments: List<GuidedSegment>?) = segments?.any { it.pace != null } == true
@@ -197,7 +197,8 @@ class PaceCoach(private val segments: List<GuidedSegment>) {
         now = measured(WINDOW_MS)
         status = verdict(target, t, dist)
         if (target == null || s.durationSec * 1000L < CHECKED_MIN_MS) return emptyList()
-        if (t < nextCheckAt || segStart + s.durationSec * 1000L - t <= QUIET_END_MS) return emptyList()
+        val leftMs = s.distanceM?.let { ((it - (dist - segStartDist)) * target).toLong() } ?: (segStart + s.durationSec * 1000L - t)
+        if (t < nextCheckAt || leftMs <= QUIET_END_MS) return emptyList()
         nextCheckAt = t + CHECK_EVERY_MS
         val recent = measured(VERDICT_WINDOW_MS, segStart + SETTLE_MS)
         if (status == null || recent == null) return emptyList()
@@ -211,6 +212,8 @@ class PaceCoach(private val segments: List<GuidedSegment>) {
             }
             status == "fast" && s.role == "push" ->
                 if (saidStrong || seg == lastPush) null else "Strong! $p is enough, save a bit.".also { saidStrong = true }
+            status == "fast" && s.role == "race" ->
+                if (seg == segments.lastIndex) null else "Ease back a touch, to $p. Save it for the end."
             status == "fast" && s.role in NAG_FAST -> "Ease back a touch, to $p. Save it for the pushes."
             status == "on" && lastStatus != "on" ->
                 if (lastStatus != null) "That's it, right on pace." else "On pace. Hold it there."

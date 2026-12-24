@@ -13,6 +13,9 @@ function jog(sec) { return seg("jog", sec / 60, "Recovery jog"); }
 function walk(min) { return seg("walk", min, "Brisk walk"); }
 function rest(min) { return seg("rest", min, "Complete rest"); }
 
+// By distance, for about `min` minutes: it ends when you've covered it, however long that takes
+function metres(type, m, min, intensity) { return { type, duration: min, intensity, distanceM: m }; }
+
 function repeat(n, ...segs) {
     const out = [];
     for (let i = 0; i < n; i++) out.push(...segs);
@@ -213,8 +216,8 @@ function fiveKIntermediateSessions() {
             } else if (d === 2) {
                 const reps = 5 + Math.floor((w - 1) / 2);
                 s.push(session(w, d, `Intervals W${w}`, "intervals",
-                    `${reps}× 400m hard / 200m jog (approx 90s/60s)`,
-                    [warmup(10), ...repeat(reps, seg("run", 1.5, "Hard, 5K race pace"), jog(60)), cooldown(5)]));
+                    `${reps}× 400 m hard / 200 m jog`,
+                    [warmup(10), ...repeat(reps, metres("run", 400, 2, "Hard, 5K race pace"), metres("jog", 200, 1.5, "Recovery jog")), cooldown(5)]));
             } else if (d === 3) {
                 const tempoMin = 15 + w * 2;
                 s.push(session(w, d, `Tempo W${w}`, "tempo",
@@ -249,8 +252,8 @@ function fiveKExpertSessions() {
                     [warmup(5), easy(25), cooldown(5)]));
             } else if (d === 4) {
                 s.push(session(w, d, `Race Pace W${w}`, "tempo",
-                    `${3 + Math.floor(w / 2)}× 1km at goal 5K pace / 90s rest`,
-                    [warmup(10), ...repeat(3 + Math.floor(w / 2), seg("run", 4.5, "Goal 5K race pace"), jog(90)), cooldown(5)]));
+                    `${3 + Math.floor(w / 2)}× 1 km at goal 5K pace / 90s rest`,
+                    [warmup(10), ...repeat(3 + Math.floor(w / 2), metres("run", 1000, 4.5, "Goal 5K race pace"), jog(90)), cooldown(5)]));
             } else {
                 s.push(session(w, d, `Long Run W${w}`, "long",
                     `${40 + w * 3} min progressive`,
@@ -779,8 +782,9 @@ function fitSession(sess, p5, targetOf = RunAnalysis.segmentTarget) {
         const easyPart = t.kind === "easy";
         const pace = Math.round((easyPart ? t.range[0] : (t.range[0] + t.range[1]) / 2) * p5 / 5) * 5;
         const said = `${easyPart ? "No quicker than" : "Around"} ${spokenPace(pace)}.`;
-        const out = Object.assign({}, x, { intensity: `${x.intensity} · ${easyPart ? `${coachPace(pace)} /km or slower` : `around ${coachPace(pace)} /km`}` });
-        if (!x.say) out.say = `${SEGMENT_SPOKEN[x.type]}. ${x.intensity}. ${said} ${spokenDuration(Math.round(x.duration * 60))}.`;
+        const far = RunAnalysis.segmentMetres(x);
+        const out = Object.assign({}, x, far ? { duration: pace * x.distanceM / 60000 } : {}, { intensity: `${x.intensity} · ${easyPart ? `${coachPace(pace)} /km or slower` : `around ${coachPace(pace)} /km`}` });
+        if (!x.say) out.say = `${SEGMENT_SPOKEN[x.type]}. ${x.intensity}. ${said} ${far ? `${x.distanceM} metres` : spokenDuration(Math.round(x.duration * 60))}.`;
         // Fun Runs say it once, on the first cruise
         else if (x.label === "Easy cruise" && !cruised) { out.say = `${x.say} ${said}`; cruised = true; }
         return out;

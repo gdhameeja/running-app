@@ -17,6 +17,8 @@ import com.gdhameeja.runtracker.R
 // screen. The time needn't be exact, so these are inexact alarms, which need no
 // special permission. The page sets the plan reminder again whenever anything
 // changes, so it only ever points at a session you haven't done.
+// Restarting the phone wipes alarms, so what's set is also kept in preferences and
+// put back at boot (Reminders.kt).
 class WeeklyReportReceiver : BroadcastReceiver() {
 
     companion object {
@@ -24,7 +26,6 @@ class WeeklyReportReceiver : BroadcastReceiver() {
         private const val PLAN_CHANNEL_ID = "plan_reminder"
         private const val NOTIFICATION_ID = 3
         private const val PLAN_NOTIFICATION_ID = 4
-        private const val WEEK_MS = 7 * 24 * 60 * 60 * 1000L
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_TEXT = "text"
 
@@ -39,27 +40,56 @@ class WeeklyReportReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        private const val REPORT_AT = "reportAt"
+        private const val PLAN_AT = "planAt"
+
+        private fun saved(context: Context) = context.getSharedPreferences("reminders", Context.MODE_PRIVATE)
+
         fun schedule(context: Context, at: Long) {
+            saved(context).edit().putLong(REPORT_AT, at).apply()
             context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC_WAKEUP, at, pending(context))
         }
 
         fun cancel(context: Context) {
+            saved(context).edit().remove(REPORT_AT).apply()
             context.getSystemService(AlarmManager::class.java).cancel(pending(context))
         }
 
         fun schedulePlan(context: Context, at: Long, title: String, text: String) {
+            saved(context).edit().putLong(PLAN_AT, at).putString(EXTRA_TITLE, title).putString(EXTRA_TEXT, text).apply()
             context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC_WAKEUP, at, planPending(context, title, text))
         }
 
         fun cancelPlan(context: Context) {
+            forgetPlan(context)
             context.getSystemService(AlarmManager::class.java).cancel(planPending(context))
+        }
+
+        private fun forgetPlan(context: Context) =
+            saved(context).edit().remove(PLAN_AT).remove(EXTRA_TITLE).remove(EXTRA_TEXT).apply()
+
+        /** The phone restarted (or the app was updated): sets the alarms again. */
+        private fun restore(context: Context) {
+            val prefs = saved(context)
+            val now = System.currentTimeMillis()
+            if (prefs.contains(REPORT_AT)) schedule(context, Reminders.reportAfterRestart(prefs.getLong(REPORT_AT, now), now))
+            if (prefs.contains(PLAN_AT)) {
+                val at = Reminders.planAfterRestart(prefs.getLong(PLAN_AT, now), now)
+                val title = prefs.getString(EXTRA_TITLE, null).orEmpty()
+                if (at == null || title.isEmpty()) forgetPlan(context)
+                else schedulePlan(context, at, title, prefs.getString(EXTRA_TEXT, null).orEmpty())
+            }
         }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) return restore(context)
         val manager = context.getSystemService(NotificationManager::class.java)
         val planTitle = intent.getStringExtra(EXTRA_TITLE)
-        if (!planTitle.isNullOrEmpty()) return notifyPlan(context, manager, planTitle, intent.getStringExtra(EXTRA_TEXT).orEmpty())
+        if (!planTitle.isNullOrEmpty()) {
+            forgetPlan(context) // said once
+            return notifyPlan(context, manager, planTitle, intent.getStringExtra(EXTRA_TEXT).orEmpty())
+        }
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Weekly report", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "Says when last week's report is ready"
@@ -82,7 +112,8 @@ class WeeklyReportReceiver : BroadcastReceiver() {
                 .build(),
         )
         // Opening the app sets the exact Monday again; this covers the weeks it isn't opened
-        schedule(context, System.currentTimeMillis() + WEEK_MS)
+        val now = System.currentTimeMillis()
+        schedule(context, Reminders.nextWeek(saved(context).getLong(REPORT_AT, now), now))
     }
 
     private fun notifyPlan(context: Context, manager: NotificationManager, title: String, text: String) {

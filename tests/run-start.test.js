@@ -33,6 +33,14 @@ function fakePage({ saveRun = async () => {} } = {}) {
 
 const sess = { title: "Easy", segments: [{ type: "run", duration: 20, intensity: "easy" }] };
 
+async function testDistanceReachesTheService() {
+    const p = fakePage();
+    p.startGuidedSession({ title: "Reps", segments: [{ type: "sprint", duration: 2, intensity: "Hard", distanceM: 400 }, { type: "jog", duration: 1.5, intensity: "Easy" }] }, "plan", null, null);
+    await wait(60);
+    const g = p.log.starts[0].guided;
+    assert(g[0].distanceM === 400 && g[0].durationSec === 120 && g[1].distanceM === null, "A rep's distance goes to the service, with how long it should take");
+}
+
 async function testDoubleTaps() {
     let p = fakePage();
     p.startGuidedSession(sess, "c1", "beginner", 0);
@@ -110,6 +118,7 @@ async function testReportsAfterTravel() {
 
 module.exports = async () => {
     await testDoubleTaps();
+    await testDistanceReachesTheService();
     await testFailedStartLeavesNothing();
     await testReportsAfterTravel();
 };

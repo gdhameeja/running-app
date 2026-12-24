@@ -468,8 +468,8 @@ function renderCoach() {
         : st.status === "slow" ? "A little quicker" : st.status === "fast" ? "Ease back a touch" : "On pace ✓";
 }
 
-// Draws the current segment with `remaining` seconds left.
-function renderGuidedPanel(remaining) {
+// Draws the current segment with `remaining` seconds left, or `metres` if it goes by distance.
+function renderGuidedPanel(remaining, metres = null) {
     const guided = currentRun.guided;
     const seg = guided.segments[guided.currentSegmentIndex];
     const durationSec = Math.round(seg.duration * 60);
@@ -488,9 +488,10 @@ function renderGuidedPanel(remaining) {
 
     const remMins = Math.floor(remaining / 60);
     const remSecs = Math.floor(remaining % 60);
-    document.getElementById("gr-time-remaining").textContent = `${remMins}:${remSecs.toString().padStart(2, "0")}`;
+    document.getElementById("gr-time-remaining").textContent = metres != null
+        ? `${Math.round(metres / 10) * 10} m` : `${remMins}:${remSecs.toString().padStart(2, "0")}`;
 
-    const pct = durationSec > 0 ? ((durationSec - remaining) / durationSec) * 100 : 100;
+    const pct = metres != null ? (1 - metres / seg.distanceM) * 100 : durationSec > 0 ? ((durationSec - remaining) / durationSec) * 100 : 100;
     document.getElementById("gr-segment-progress").style.width = pct + "%";
 
     document.getElementById("gr-segment-count").textContent =
@@ -500,7 +501,7 @@ function renderGuidedPanel(remaining) {
     if (nextIdx < guided.segments.length) {
         const next = guided.segments[nextIdx];
         const nextDur = Math.round(next.duration * 60);
-        const nextDurStr = nextDur >= 60 ? `${Math.floor(nextDur / 60)}m` : `${nextDur}s`;
+        const nextDurStr = RunAnalysis.segmentMetres(next) || (nextDur >= 60 ? `${Math.floor(nextDur / 60)} min` : `${nextDur}s`);
         document.getElementById("gr-next-segment").textContent = guided.session && guided.session.mystery
             ? "Next: ???" : `Next: ${segmentLabel(next)} — ${nextDurStr}`;
     } else {

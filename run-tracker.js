@@ -28,6 +28,7 @@ const currentRun = {
     timeSeries: [], track: [], raw: [], steps: [], pauses: [], coachLog: [],
     coachResults: null,     // how each Tune-In part went
     funResults: null,       // how the Fun Run games went
+    guidedMarks: null,      // when each part began, in sessions by distance
     offerMs: null,          // ms left to answer "Keep going?" once the workout or race is over
     guided: null,           // the course session / Tune-In / plan run being followed
     ghost: null,            // the ghost being raced
@@ -53,7 +54,7 @@ function resetRun(activity) {
         distance: 0, estimatedDistance: 0, speed: null, gpsMotion: null,
         pathSegments: [], currentSegment: [], gapCoords: [],
         timeSeries: [], track: [], raw: [], steps: [], pauses: [], coachLog: [],
-        coachResults: null, funResults: null, offerMs: null,
+        coachResults: null, funResults: null, guidedMarks: null, offerMs: null,
     });
 }
 
@@ -124,6 +125,7 @@ function startRun() {
                     title: guided.session.title, segments: guided.segments,
                     tuneIn: guided.session.tuneIn || undefined,
                     plan: guided.session.plan || undefined,
+                    race: guided.session.race || undefined,
                 } : null,
                 // Which shoes, for their mileage (today-ui.js)
                 shoe: Today.shoeFor(activity) || undefined,
@@ -288,6 +290,7 @@ function extraRunData() {
     if (r.steps.length) out.steps = r.steps;
     if (r.coachResults) out.coachResults = r.coachResults;
     if (r.funResults) out.funResults = r.funResults;
+    if (r.guidedMarks) out.guidedMarks = r.guidedMarks;
     return out;
 }
 
@@ -469,6 +472,7 @@ function startNativeRun() {
             type: s.type, durationSec: Math.round(s.duration * 60), intensity: s.intensity,
             label: s.label || null, say: s.say || null, role: s.role || null, pace: s.pace || null,
             game: s.game || null, chaser: s.chaser || null,
+            distanceM: s.distanceM || null,
         })) : null,
         // Fun Runs: your earlier games, for the service's FunCoach to compare against
         fun: guided && guided.session.fun ? guided.session.fun : null,
@@ -614,7 +618,7 @@ function applyNativeSummary(s) {
         r.guided.coachState = s.coach || null;
         r.guided.currentSegmentIndex = s.guided.index;
         if (s.guided.index >= 0 && s.guided.index < r.guided.segments.length) {
-            renderGuidedPanel(s.guided.remainingMs / 1000);
+            renderGuidedPanel(s.guided.remainingMs / 1000, s.guided.remainingM);
         }
         if (s.guided.completed) {
             // Running on (or being asked to): there's no workout left to show
@@ -668,6 +672,7 @@ function applyNativeSnapshot(run) {
         coachLog: run.coachLog || [],
         coachResults: run.coachResults || null,
         funResults: run.funResults || null,
+        guidedMarks: run.guidedMarks || null,
         pathSegments: segs.slice(0, -1),
         currentSegment: segs[segs.length - 1],
         gapCoords: run.gapCoords || [],
@@ -715,5 +720,6 @@ function saveNativeSnapshot(run) {
         coachLog: run.coachLog || [],
         coachResults: run.coachResults || undefined,
         funResults: run.funResults || undefined,
+        guidedMarks: run.guidedMarks || undefined,
     })));
 }

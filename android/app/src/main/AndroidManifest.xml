@@ -65,10 +65,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Spoken rest timers during a gym workout" />
         </service>
-        <!-- The Monday "your week is ready" notification -->
+        <!-- The Monday "your week is ready" and plan-day notifications, set again after a restart -->
         <receiver
             android:name=".tracking.WeeklyReportReceiver"
-            android:exported="false" />
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 
     <!-- Permissions -->
@@ -83,6 +88,8 @@
     <!-- Fun Run cues you can feel with music on -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Reminders are lost when the phone restarts; this lets the app set them again -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- AR ghost view: the WebView asks for this when the page opens the camera -->
     <uses-permission android:name="android.permission.CAMERA" />

@@ -174,7 +174,7 @@ const Stats = (() => {
         if (r.rpe > 0) return r.rpe <= 4 ? "easy" : r.rpe <= 6 ? "moderate" : "hard";
         const role = r.guided && r.guided.plan && r.guided.plan.role;
         if (role === "easy" || role === "long") return "easy";
-        if (role === "quality") return "hard";
+        if (role === "quality" || role === "race") return "hard";
         return "unrated";
     }
 

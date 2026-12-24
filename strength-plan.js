@@ -6,7 +6,8 @@
 //    the top of the range: on to the next variation, at the bottom of the range.
 //  - Stopped early with every set on target: same again, neither hit nor miss.
 //  - Missed: same target again. Missed twice: fewer reps, or the variation below
-//    if you were already at the bottom of the range.
+//    if you were already at the bottom of the range (at the very bottom, the same
+//    target with more rest).
 //  - Tired today: repeat what you did rather than stepping up.
 //  - Exercises with weights (stepKg > 0) work the same way, with kilos for rungs.
 //
@@ -311,8 +312,10 @@ const StrengthPlanner = (() => {
             const middle = Math.round((lo + hi) / 2 / step) * step;
             return out(0, middle, level - 1, "easier", `Missed twice: ${variationAt(ex, level - 1)} to build back up`);
         }
-        const floor = onLadder ? Math.min(low, reps) : 1;
-        return out(0, Math.max(floor, reps - 2 * step), level, "back", `Missed twice: fewer ${word} to build back up`);
+        const fewer = Math.max(onLadder ? Math.min(low, reps) : 1, reps - 2 * step);
+        // The easiest step at its lowest target: nothing left to take off
+        if (fewer === reps) return out(0, reps, level, "hold", "Missed twice at the lowest target: same again, with 2-3 minutes' rest between sets");
+        return out(0, fewer, level, "back", `Missed twice: fewer ${word} to build back up`);
     }
 
     // Moves a target up or down the ladder by hand. Null if there's nowhere to go.

@@ -407,7 +407,7 @@ class RunTrackerService : Service(), LocationListener {
         val guided = e.config.guided
         if (guided != null && e.guidedIndex in guided.indices) {
             val seg = guided[e.guidedIndex]
-            text += " · ${RunEngine.segmentName(seg)} ${RunEngine.formatTime(e.guidedRemainingMs(now) / 1000)} left"
+            text += " · ${RunEngine.segmentName(seg)} ${e.guidedLeft(now)} left"
         }
         if (e.status == RunEngine.Status.PAUSED) text = "Paused · $text"
 
@@ -437,7 +437,7 @@ class RunTrackerService : Service(), LocationListener {
             // Tune-In: what to aim for, and how you're doing, on the lock screen
             val aim = coach.instruction()
             val you = coach.now?.let { " · you ${PaceCoach.formatPace(it)}" } ?: ""
-            val left = RunEngine.formatTime(e.guidedRemainingMs(now) / 1000)
+            val left = e.guidedLeft(now)
             if (aim != null) builder.setContentText("$aim$you · $left left")
         }
         val offer = e.offerRemainingMs(now)

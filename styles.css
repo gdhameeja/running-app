@@ -2394,10 +2394,10 @@ summary.session-week-header > span:first-child { flex: 1; text-align: left; }
 #plan-screen .rd-body { flex: 1; overflow-y: auto; text-align: left; }
 .plan-goals { display: flex; flex-wrap: wrap; gap: 6px; }
 .plan-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-.plan-day { padding: 10px 0; border: 1px solid #c5cae9; border-radius: 8px; background: #fff; color: #3f51b5; font: inherit; font-size: 13px; box-shadow: none; }
+.plan-day, .plan-rep { padding: 10px 0; border: 1px solid #c5cae9; border-radius: 8px; background: #fff; color: #3f51b5; font: inherit; font-size: 13px; box-shadow: none; }
 .plan-goal { padding: 8px 12px; border: 1px solid #c5cae9; border-radius: 18px; background: #fff; color: #3f51b5; font: inherit; font-size: 14px; box-shadow: none; }
 .plan-goal.on { background: #3f51b5; color: #fff; border-color: #3f51b5; }
-.plan-day.on { background: #3f51b5; color: #fff; border-color: #3f51b5; }
+.plan-day.on, .plan-rep.on { background: #3f51b5; color: #fff; border-color: #3f51b5; }
 .plan-warn { color: #b71c1c; font-size: 14px; }
 .plan-toggle { display: block; margin: 12px 0; }
 .plan-shoes { list-style: none; padding: 0; }
@@ -2480,8 +2480,9 @@ h3 + .st-note, .st-legend + .st-note { margin-top: 0; }
 .st-chip.on:hover, .st-chip.on:focus { background: #3f51b5; }
 .st-tab:hover, .st-tab:focus, .st-tab:disabled { background: none; }
 .st-card:hover, .st-route:hover, .st-record:hover, .st-record:disabled { background: #fff; color: #0b0b0b; }
-.plan-day, .plan-goal { margin: 0; min-width: 0; }
-.plan-day:hover, .plan-goal:hover { background: #fff; }
-.plan-day.on:hover, .plan-goal.on:hover { background: #3f51b5; }
+.plan-day, .plan-rep, .plan-goal { margin: 0; min-width: 0; }
+.plan-day:hover, .plan-rep:hover, .plan-goal:hover { background: #fff; }
+.plan-day.on:hover, .plan-rep.on:hover, .plan-goal.on:hover { background: #3f51b5; }
+.plan-days.reps { grid-template-columns: repeat(5, 1fr); }
 .st-note { margin: 4px 0 14px; }
 #tab-stats .chart-container { margin-bottom: 6px; }

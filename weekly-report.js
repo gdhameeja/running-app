@@ -295,7 +295,7 @@ const WeeklyReport = (() => {
     // A run meant to be hard: the plan's harder session, or a guided course run (not a Fun Run)
     function isHard(r) {
         if (!r.guided) return false;
-        if (r.guided.plan) return r.guided.plan.role === "quality";
+        if (r.guided.plan) return ["quality", "race"].includes(r.guided.plan.role);
         return !(r.guided.segments || []).some(x => x.type === "play");
     }
 

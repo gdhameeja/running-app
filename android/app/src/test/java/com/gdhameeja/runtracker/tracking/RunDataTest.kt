@@ -1,6 +1,7 @@
 package com.gdhameeja.runtracker.tracking
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -240,5 +241,116 @@ class RunDataTest {
         assertEquals(100_000L, r.elapsedMs(saved + 50_000))
         assertEquals(50_000L, r.pauses[0].second)
         assertEquals(e.track.size, r.track.size)
+    }
+
+    private val reps = listOf(
+        GuidedSegment("warmup", 60, "Easy"),
+        GuidedSegment("sprint", 120, "Hard", say = "Rep 1", role = "cruise", pace = 300.0, distanceM = 400.0),
+        GuidedSegment("jog", 60, "Easy", say = "Jog", role = "recover"),
+        GuidedSegment("sprint", 120, "Hard", say = "Rep 2", role = "cruise", pace = 300.0, distanceM = 400.0),
+    )
+
+    /** One fix and tick a second at [mps]; returns what was said. */
+    private fun RunEngine.go(from: Int, to: Int, startM: Double, mps: Double, base: Long = t0): Pair<List<String>, Double> {
+        val said = mutableListOf<String>()
+        var m = startM
+        for (s in from until to) {
+            m += mps
+            said += onLocation(52.0 + m / metresPerDegLat, 4.0, 5.0, base + s * 1000L, speed = mps, bearing = 0.0)
+            said += tick(base + s * 1000L)
+        }
+        return said to m
+    }
+
+    @Test
+    fun aRepByDistanceEndsWhenYouHaveCoveredItHoweverLongItTakes() {
+        val e = RunEngine(RunConfig(runId = 7, guided = reps), t0)
+        val (said, _) = e.go(0, 420, 0.0, 4.0)
+        // 5 s countdown, 60 s warm-up, then 400 m at 4 m/s is 100 s, not the 120 s it was planned for
+        assertEquals(5_000L, e.guidedMarks[0])
+        assertEquals(65_000L, e.guidedMarks[1])
+        assertEquals(165_000.0, e.guidedMarks[2].toDouble(), 2_500.0)
+        assertEquals("The jog is still by the clock", e.guidedMarks[2] + 60_000, e.guidedMarks[3])
+        assertEquals(100_000.0, (e.guidedMarks[4] - e.guidedMarks[3]).toDouble(), 2_500.0)
+        assertTrue(e.guidedCompleted)
+        assertEquals(said.toString(), 2, said.count { it == "100 metres to go." })
+        assertTrue(said.contains("Workout complete! Great job!"))
+        assertEquals(5, RunJson.snapshot(e, t0 + 420_000).getJSONArray("guidedMarks").length())
+    }
+
+    @Test
+    fun aRepShowsMetresLeftAndSurvivesTheAppBeingKilled() {
+        val e = RunEngine(RunConfig(runId = 7, guided = reps), t0)
+        val (_, m) = e.go(0, 115, 0.0, 4.0) // about 200 m into rep 1
+        assertEquals(200.0, e.guidedRemainingM()!!, 15.0)
+        assertTrue(e.guidedLeft(t0 + 115_000), Regex("(19|20|21)0 m").matches(e.guidedLeft(t0 + 115_000)))
+        val r = reload(e, t0 + 115_000)
+        assertEquals(e.guidedRemainingM()!!, r.guidedRemainingM()!!, 0.01)
+        assertEquals(e.guidedMarks, r.guidedMarks)
+        val back = t0 + 400_000
+        r.resume(back)
+        r.go(0, 60, m, 4.0, back + 1000)
+        assertEquals("On to the jog after the other half", 2, r.guidedIndex)
+    }
+
+    @Test
+    fun aRunSavedBeforeDistancesCarriesOnInItsSegment() {
+        val e = RunEngine(RunConfig(runId = 7, guided = listOf(GuidedSegment("run", 60, "a"), GuidedSegment("run", 60, "b"), GuidedSegment("run", 60, "c"))), t0)
+        runFor(e, 0, 80)
+        val old = org.json.JSONObject(RunJson.snapshot(e, t0 + 80_000).toString())
+        old.getJSONObject("engine").apply { remove("guidedStartMs"); remove("guidedStartDist") }
+        val r = RunJson.restore(old, e.config)
+        assertEquals(1, r.guidedIndex)
+        assertEquals(e.guidedRemainingMs(t0 + 80_000), r.guidedRemainingMs(t0 + 80_000))
+        assertEquals(45_000L, r.guidedRemainingMs(t0 + 80_000))
+    }
+
+    @Test
+    fun withGpsGoneARepEndsByTheClock() {
+        val e = RunEngine(RunConfig(runId = 7, guided = reps), t0)
+        e.go(0, 90, 0.0, 4.0) // 25 s into rep 1, then the signal goes
+        for (s in 90 until 184) e.tick(t0 + s * 1000L)
+        assertEquals(1, e.guidedIndex)
+        for (s in 184 until 190) e.tick(t0 + s * 1000L)
+        assertEquals("120 s was how long it should take", 2, e.guidedIndex)
+    }
+
+    private fun race(vararg paces: Double) = RunConfig(runId = 7, keepGoing = true, guided = paces.mapIndexed { i, p ->
+        GuidedSegment("run", p.toInt(), "x", label = "Km ${i + 1}", say = "Km ${i + 1}", role = "race", pace = p, distanceM = 1000.0)
+    })
+
+    @Test
+    fun aRaceCountsFromTheOffAndSaysWhereYouStandEachKilometre() {
+        val e = RunEngine(race(260.0, 260.0, 250.0), t0)
+        val (said, m) = e.go(0, 780, 0.0, 4.0) // 250 s a kilometre
+        assertEquals("No countdown", 0L, e.guidedMarks[0])
+        assertEquals("Km 1", said.first())
+        assertFalse(said.contains("Get ready. Starting in 5 seconds."))
+        val km1 = said.first { it.startsWith("You've completed 1 kilometer") }
+        assertTrue(km1, Regex(".* (8|9|10|11) seconds ahead of target\\.").matches(km1))
+        val km2 = said.first { it.startsWith("You've completed 2 kilometers") }
+        assertTrue("Against the whole race, not the last kilometre: $km2", Regex(".* (18|19|20|21|22) seconds ahead of target\\.").matches(km2))
+        assertEquals(1, said.count { it.startsWith("400 metres to go") })
+        assertTrue(said.toString(), said.any { it.startsWith("That's 3 kilometres by GPS, in 12 minutes") })
+        // The line may be further on: it neither stops the run nor asks
+        assertTrue(e.guidedCompleted)
+        assertNull(e.offerRemainingMs(t0 + 780_000))
+        e.go(780, 840, m, 4.0)
+        assertEquals(RunEngine.Status.RUNNING, e.status)
+        assertTrue(e.totalDistance > 3200)
+    }
+
+    @Test
+    fun aRaceNeverGetsGentlerAndEasesYouBackOnlyBeforeTheLastKilometre() {
+        val slow = RunEngine(race(200.0, 200.0, 200.0), t0)
+        val (late, _) = slow.go(0, 760, 0.0, 4.0)
+        assertEquals(0, slow.coach!!.eases)
+        assertTrue(late.toString(), late.any { it.contains("quicker") || it.startsWith("Pick it up") })
+        assertTrue(late.any { it.endsWith("behind target.") })
+        val quick = RunEngine(race(300.0, 300.0), t0)
+        val (early, _) = quick.go(0, 490, 0.0, 4.0)
+        val last = early.indexOf("Km 2")
+        assertTrue(early.toString(), early.take(last).any { it.startsWith("Ease back a touch") })
+        assertFalse(early.toString(), early.drop(last).any { it.startsWith("Ease back") })
     }
 }

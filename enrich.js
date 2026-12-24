@@ -262,7 +262,7 @@ const Enrich = (() => {
     }
 
     return {
-        init, pass, afterRun, connectHealth, dailyHealth, refreshHealth, refreshReadiness, todayWeather, suggest, routePoints, weather, heartRate, missing,
+        init, pass, afterRun, connectHealth, dailyHealth, refreshHealth, refreshReadiness, todayWeather, suggest, elevation, routePoints, weather, heartRate, missing,
         healthState: () => health,
         readinessNow: () => readiness && Date.now() - readiness.at < 6 * 3600000
             ? { sleepMin: readiness.sleepMin, restingHr: readiness.restingHr, baseline: readiness.baseline, suggested: readiness.feel } : null,

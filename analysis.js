@@ -441,10 +441,18 @@ const RunAnalysis = (() => {
     // pace it gives for a run as long as that 5K would take), else from your best
     // whole run. fiveKPace is the same as you ran it, in that day's heat and hills.
     function fiveKFlat(runs, now = Date.now()) {
+        return racePace(runs, 5000, now);
+    }
+
+    // The same for a race of any distance: { 5000, 10000, 21097.5 } metres
+    function racePace(runs, metres, now = Date.now()) {
         const curve = speedCurve(runs, now);
-        if (!curve) return fiveKFromRuns(runs, now);
+        if (!curve) {
+            const p5 = fiveKFromRuns(runs, now);
+            return p5 && p5 * Math.pow(metres / 5000, 0.06);
+        }
         let pace = 420;
-        for (let i = 0; i < 6; i++) pace = curve(pace * 5);
+        for (let i = 0; i < 6; i++) pace = curve(pace * metres / 1000);
         return pace;
     }
 
@@ -535,6 +543,53 @@ const RunAnalysis = (() => {
         return { kind: "unknown", label: seg.intensity || "" };
     }
 
+    // "400 m" or "1 km" for a segment that goes by distance, else null
+    function segmentMetres(seg) {
+        if (!seg.distanceM) return null;
+        const m = Math.round(seg.distanceM);
+        return m < 1000 ? `${m} m` : `${Math.round(m / 100) / 10} km`;
+    }
+
+    // When each segment of a guided run began and ended, [start, end] in moving ms.
+    // Ones by distance end when you've covered it, so those sessions keep the times
+    // (`guidedMarks`); a segment you didn't finish ends when it should have.
+    function segmentTimes(run, guided) {
+        const marks = run.guidedMarks;
+        let t = 5000;
+        return guided.segments.map((seg, i) => {
+            const start = marks ? (marks[i] != null ? marks[i] : Infinity) : t;
+            const end = marks && marks[i + 1] != null ? marks[i + 1] : start + seg.duration * 60000;
+            t = end;
+            return [start, end];
+        });
+    }
+
+    // The reps of a session by distance: { metres, of, secs: [s, ...], avg }, or null.
+    // Only full ones: not cut short, nor ended by the clock because GPS was gone.
+    function repTimes(run) {
+        const g = run.guided, marks = run.guidedMarks;
+        if (!g || !g.segments || !marks) return null;
+        const reps = g.segments.map((seg, i) => ({ seg, i })).filter(({ seg }) => seg.distanceM && seg.role !== "race" && ["run", "sprint"].includes(seg.type));
+        if (!reps.length) return null;
+        const metres = reps[0].seg.distanceM, series = seriesForRun(run);
+        const secs = reps.filter(({ i }) => marks[i + 1] != null &&
+            (!series || distanceAtTime(series, marks[i + 1]) - distanceAtTime(series, marks[i]) > metres * 0.8))
+            .map(({ i }) => (marks[i + 1] - marks[i]) / 1000);
+        if (!secs.length) return null;
+        return { metres, of: reps.length, secs, avg: secs.reduce((a, b) => a + b, 0) / secs.length };
+    }
+
+    // Your last session before this one with reps of the same distance: { run, reps } or null
+    function lastSameReps(runs, run) {
+        const now = repTimes(run);
+        if (!now) return null;
+        for (const r of runs.filter(r => r.endTime && r.startTime < run.startTime).sort((a, b) => b.startTime - a.startTime)) {
+            const reps = repTimes(r);
+            if (reps && reps.metres === now.metres) return { run: r, reps };
+        }
+        return null;
+    }
+
     // How each segment of a guided session went. `guided.segments` as in
     // courses.js (duration in minutes); the trackers count down 5 s first.
     // Each part is measured REPORT_LAG_MS late: you change pace a few seconds
@@ -545,16 +600,17 @@ const RunAnalysis = (() => {
         const ts = seriesForRun(run);
         if (!ts || !guided || !guided.segments) return null;
         const total = run.time * 1000;
-        let t = 5000;
+        const times = segmentTimes(run, guided);
         const rows = guided.segments.map((seg, i) => {
-            const start = t, end = t + seg.duration * 60000;
-            t = end;
+            const [start, end] = times[i];
             const target = segmentTarget(seg);
             const row = { index: i, seg, target, startMs: start, durationMs: end - start };
-            if (start >= total - 1000) { row.status = "skipped"; return row; }
+            if (!(start < total - 1000)) { row.durationMs = seg.duration * 60000; row.status = "skipped"; return row; }
             const stop = Math.min(end, total);
-            row.partial = stop < end;
-            const from = Math.min(start + REPORT_LAG_MS, stop), to = Math.min(end + REPORT_LAG_MS, total);
+            row.partial = stop < end || !!(run.guidedMarks && run.guidedMarks[i + 1] == null);
+            // A rep by distance is that distance in the time it took: no lag to allow for
+            const lag = seg.distanceM ? 0 : REPORT_LAG_MS;
+            const from = Math.min(start + lag, stop), to = Math.min(end + lag, total);
             row.distance = to > from ? distanceAtTime(ts, to) - distanceAtTime(ts, from) : 0;
             row.paceSec = row.distance > 10 ? (to - from) / 1000 / (row.distance / 1000) : null;
             row.shortForGps = end - start < 30000;
@@ -710,6 +766,8 @@ const RunAnalysis = (() => {
             estimatedDistance: Math.min(run.estimatedDistance || 0, last[1]),
             timeSeries: (run.timeSeries || []).filter(p => p.time <= moving),
         });
+        if (run.guidedMarks) out.guidedMarks = run.guidedMarks.filter(t => t <= moving);
+        trimGames(run, out, moving);
         ["raw", "steps", "coachLog"].forEach(k => { if (run[k]) out[k] = run[k].filter(p => p[0] <= moving); });
         if (run.pauses) out.pauses = run.pauses.filter(p => p[0] <= moving);
         // Each track point is one point of the drawn path, in order
@@ -733,6 +791,29 @@ const RunAnalysis = (() => {
         delete out.elevation;
         delete out.derived;
         return out;
+    }
+
+    // The Fun Run games and coached parts that were over before the cut: one that ran
+    // past it was measured on running that's no longer there
+    function trimGames(run, out, moving) {
+        if (!run.guided || !run.guided.segments || !(run.funResults || run.coachResults)) return;
+        const times = segmentTimes(run, run.guided);
+        const over = (i, after = 0) => !!times[i] && times[i][1] + after <= moving;
+        if (run.coachResults) out.coachResults = Object.assign({}, run.coachResults, { parts: (run.coachResults.parts || []).filter(p => over(p[0])) });
+        const f = run.funResults;
+        if (!f) return;
+        const segs = run.guided.segments;
+        // Chases are only counted, not listed; what was said tells which came first
+        const said = (text) => (run.coachLog || []).filter(([t, s]) => t <= moving && s.includes(text)).length;
+        const chases = segs.filter((x, i) => x.game === "chase" && over(i)).length;
+        const caught = Math.min(f.caught || 0, chases, said("caught you! Shake it off"));
+        out.funResults = Object.assign({}, f, {
+            // A burst is timed until 4 s into the walk after it (FunCoach.kt)
+            bursts: (f.bursts || []).filter(b => over(b[0], REPORT_LAG_MS)),
+            steps: (f.steps || []).filter(x => over(x[0])),
+            finish: segs.some((x, i) => x.game === "finish" && over(i)) ? f.finish : null,
+            caught, escaped: Math.min(f.escaped || 0, chases - caught),
+        });
     }
 
     // ─── GPX ─────────────────────────────────────────────────────────────────
@@ -771,6 +852,21 @@ ${points.join("\n")}
 `;
     }
 
+    // A course from a GPX file as a series, { distance, lat, lng } from its start, or null
+    function fromGpx(text) {
+        const out = [];
+        for (const [, attrs] of String(text).matchAll(/<(?:\w+:)?(?:trkpt|rtept)\b([^>]*)>/g)) {
+            const at = (name) => { const m = new RegExp(`\\b${name}\\s*=\\s*["']([-\\d.]+)["']`).exec(attrs); return m ? Number(m[1]) : NaN; };
+            const lat = at("lat"), lng = at("lon");
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+            const last = out[out.length - 1];
+            const d = last ? metres([last.lat, last.lng], [lat, lng]) : 0;
+            if (last && d < 0.5) continue;
+            out.push({ distance: last ? last.distance + d : 0, time: 0, lat, lng });
+        }
+        return out.length > 1 ? out : null;
+    }
+
     // ─── Formatting / parsing ────────────────────────────────────────────────
 
     // "24:59" or "1:05:00" to ms; null if it doesn't parse. Phone number pads
@@ -804,7 +900,7 @@ ${points.join("\n")}
         mergeSpans,
         sparseSeries, completeSeries, bestEffort, runBestEffort, sliceSeries, kmSplits, findStops, paceSegments, quantile, metres,
         routeSignature, coverage, sameRoute, groupRoutes, rankRoute,
-        MIN_PACE, toGpx, fiveKPace, fiveKFlat, fiveKOnDay, fiveKFromRuns, speedCurve, normalSpeed, vo2max, fitnessAge, segmentTarget, guidedReport, parseDuration, formatDistance, trimRun,
+        MIN_PACE, toGpx, fiveKPace, fiveKFlat, racePace, fiveKOnDay, fiveKFromRuns, speedCurve, normalSpeed, vo2max, fitnessAge, segmentTarget, segmentMetres, segmentTimes, repTimes, lastSameReps, fromGpx, guidedReport, parseDuration, formatDistance, trimRun,
         minettiFactor, flatMetres, hillFactor, heatSlowdown, usualKmSplits, wallOffset, hrBetween, cadenceBetween,
     };
 })();

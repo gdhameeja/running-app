@@ -69,7 +69,7 @@ const { assert, assertApprox, fakeRuns, sampleRun } = require("./helpers");
     assert(fun.segments.filter(x => /No quicker than/.test(x.say)).length === 1, "Fun Runs say the pace once");
     assert(fitSession(zone2[2], null) === zone2[2], "No runs yet: the course as written");
     const all = COURSES.flatMap(c => Object.values(c.levels).flatMap(l => l.sessions));
-    assert(all.every(s => fitSession(s, 390).segments.every((x, i) => x.duration === s.segments[i].duration &&
+    assert(all.every(s => fitSession(s, 390).segments.every((x, i) => (x.distanceM ? x.distanceM === s.segments[i].distanceM : x.duration === s.segments[i].duration) &&
         JSON.stringify(RA.segmentTarget(x)) === JSON.stringify(RA.segmentTarget(s.segments[i])))), "Every session is judged the same with the paces in its words");
 })();
 
@@ -79,4 +79,18 @@ const { assert, assertApprox, fakeRuns, sampleRun } = require("./helpers");
         .flatMap(s => adaptFunRun(s, { feelsC: 36 }, 9).session.segments)
         .filter(x => /\d+ (seconds|minute)/.test(x.say) && !x.say.includes(spokenDuration(Math.round(x.duration * 60))));
     assert(!wrong.length, `Hot day: every part says how long it now is${wrong.length ? ` (not: ${wrong[0].say})` : ""}`);
+})();
+
+(function testCourseRepsAreRealDistances() {
+    const RA = require("../analysis.js");
+    const { coachPace, spokenPace } = require("../coach.js");
+    const { COURSES, fitSession } = new Function("RunAnalysis", "coachPace", "spokenPace",
+        require("fs").readFileSync("./courses.js", "utf8") + "; return { COURSES, fitSession };")(RA, coachPace, spokenPace);
+    const five = COURSES.find(c => c.id === "5k-ready").levels;
+    const reps = five.intermediate.sessions[1];
+    assert(reps.segments.filter(x => x.distanceM === 400).length === 5 && reps.segments.some(x => x.type === "jog" && x.distanceM === 200), "5K Ready: 400 m reps are 400 m, and the jogs 200 m");
+    assert(five.expert.sessions.some(s => s.segments.some(x => x.distanceM === 1000)), "...and the 1 km ones 1 km");
+    assert(five.intermediate.sessions.length === 24 && five.expert.sessions.length === 30, "...with the same sessions, so ticked ones stay ticked");
+    const rep = fitSession(reps, 390).segments[1];
+    assert(/400 metres\.$/.test(rep.say) && !/minute/.test(rep.say) && Math.abs(rep.duration - 0.4 * 390 / 60) < 0.1, `It says the distance, and expects your pace (${rep.say})`);
 })();

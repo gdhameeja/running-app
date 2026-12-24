@@ -458,6 +458,29 @@ const RunDetail = (() => {
             `target ${formatPace(t.targetPace)} /km for the main set (${Math.round(t.step * 100)}% quicker).${how}</p>`;
     }
 
+    // Reps by distance, against the last time you ran the same ones
+    function repsNote(run, runs) {
+        const reps = RunAnalysis.repTimes(run);
+        if (!reps) return "";
+        const time = (s) => formatTime(Math.round(s));
+        const last = RunAnalysis.lastSameReps(runs, run);
+        const diff = last && Math.round(last.reps.avg - reps.avg);
+        const versus = !last ? "" : ` Last time (${formatRunDate(last.run.startTime).split(" · ")[0]}): ${last.reps.secs.length} at <b>${time(last.reps.avg)}</b>, so ` +
+            (diff ? `<b>${Math.abs(diff)} s</b> a rep ${diff > 0 ? "quicker" : "slower"} today.` : "the same today.");
+        return `<p class="gr-note">${reps.secs.length} of ${reps.of} × ${RunAnalysis.segmentMetres({ distanceM: reps.metres })}, average <b>${time(reps.avg)}</b>.${versus}</p>`;
+    }
+
+    // A race against its target, at the race distance by GPS
+    function raceNote(run) {
+        const { metres, targetS } = run.guided.race;
+        const name = RunAnalysis.formatDistance(metres);
+        const ms = RunAnalysis.timeAtDistance(RunAnalysis.completeSeries(run), metres);
+        if (ms == null) return `<p class="gr-note">Race: the target was ${formatDuration(targetS)} for ${name}.</p>`;
+        const diff = Math.round(ms / 1000 - targetS);
+        return `<p class="gr-note">Race: ${name} by GPS in <b>${formatDuration(Math.round(ms / 1000))}</b>, ${diff
+            ? `${formatDuration(Math.abs(diff))} ${diff < 0 ? "ahead of" : "behind"}` : "right on"} the target of ${formatDuration(targetS)}. Your official time may differ: GPS and the race rarely measure the same.</p>`;
+    }
+
     // Old Tune-In check-ins: when you rated your effort and what you said
     function checkInsHtml(run) {
         if (!run.ratings || !run.ratings.length) return "";
@@ -531,15 +554,17 @@ const RunDetail = (() => {
                     const [text, cls] = VERDICT[r.status] || ["", "info"];
                     const you = r.status === "skipped" ? "—"
                         : r.target.kind === "rest" ? `${Math.round(r.distance)} m`
-                        : r.paceSec ? `${formatPace(r.paceSec)} /km` : "—";
+                        : !r.paceSec ? "—"
+                        : `${r.seg.distanceM && !r.partial ? `<b>${formatTime(Math.round(r.durationMs / 1000))}</b><br>` : ""}${formatPace(r.paceSec)} /km`;
                     return `<tr>
                         <td>${r.index + 1}</td>
-                        <td><b>${escapeHtml(segmentLabel(r.seg))}</b> ${dur(r.durationMs)}<br><small>${escapeHtml(range(r))}</small></td>
+                        <td><b>${escapeHtml(segmentLabel(r.seg))}</b> ${RunAnalysis.segmentMetres(r.seg) || dur(r.durationMs)}<br><small>${escapeHtml(range(r))}</small></td>
                         <td>${you}${hrText(r)}${r.partial ? "<br><small>ended early</small>" : ""}${r.shortForGps && r.paceSec ? "<br><small>short: GPS pace is rough</small>" : ""}</td>
                         <td><span class="rd-verdict ${cls}">${text}</span></td></tr>`;
                 }).join("")}
             </table>
-            ${run.ratings && run.ratings.length ? "" : run.guided && run.guided.tuneIn ? tuneInNote(run) : `<p class="gr-note">${p5
+            ${repsNote(run, runs)}
+            ${run.ratings && run.ratings.length ? "" : run.guided && run.guided.race ? raceNote(run) : run.guided && run.guided.tuneIn ? tuneInNote(run) : `<p class="gr-note">${p5
                 ? `Targets come from your predicted 5K pace of ${formatPace(p5)} /km that day (your best recent stretches, counted as if flat and cool, then slowed for that day's heat). Each part is measured from a few seconds after its cue. Without heart rate, effort is judged by pace.`
                 : "Do a run of 1.5 km or more and pace targets will appear here."}</p>`}
             ${checkInsHtml(run)}`;

@@ -27,6 +27,7 @@ object RunJson {
                     pace = if (s.has("pace") && !s.isNull("pace")) s.getDouble("pace") else null,
                     game = s.optNullableString("game"),
                     chaser = s.optNullableString("chaser"),
+                    distanceM = s.optNum("distanceM"),
                 )
             }
         },
@@ -80,6 +81,7 @@ object RunJson {
             put("guided", JSONObject().apply {
                 put("index", e.guidedIndex)
                 put("remainingMs", e.guidedRemainingMs(now))
+                put("remainingM", e.guidedRemainingM() ?: JSONObject.NULL)
                 put("completed", e.guidedCompleted)
             })
         }
@@ -135,6 +137,7 @@ object RunJson {
             })
         }
         e.funCoach?.let { put("funResults", funResults(it)) }
+        if (e.guidedByDistance) put("guidedMarks", JSONArray().apply { e.guidedMarks.forEach { put(it) } })
     }
 
     /**
@@ -174,6 +177,8 @@ object RunJson {
             put("ghostDoneAnnounced", s.ghostDoneAnnounced)
             put("everFixed", s.everFixed)
             put("pausedAt", s.pausedAt)
+            put("guidedStartMs", s.guidedStartMs ?: JSONObject.NULL)
+            put("guidedStartDist", s.guidedStartDist)
             e.funCoach?.let { f ->
                 put("fun", JSONObject().apply {
                     put("seg", f.seg)
@@ -235,6 +240,8 @@ object RunJson {
         snapshot.getJSONArray("pauses").arrays().forEach { e.pauses.add(it.getLong(0) to it.getLong(1)) }
         snapshot.getJSONArray("coachLog").arrays().forEach { e.coachLog.add(it.getLong(0) to it.getString(1)) }
 
+        snapshot.optJSONArray("guidedMarks")?.let { a -> (0 until a.length()).forEach { e.guidedMarks.add(a.getLong(it)) } }
+
         st.optJSONObject("coach")?.let { c ->
             e.coach?.restore(PaceCoach.State(
                 c.getDouble("scale"), c.getInt("eases"), c.getInt("misses"), c.getInt("seg"), c.getLong("segStart"),
@@ -268,6 +275,7 @@ object RunJson {
                 st.getDouble("cueDistance"), st.getDouble("cueGap"), st.getLong("cueAtMs"),
                 st.optNullableString("cueLeader"), st.getBoolean("ghostDoneAnnounced"),
                 st.getBoolean("everFixed"), st.getLong("pausedAt"),
+                if (st.isNull("guidedStartMs")) null else st.getLong("guidedStartMs"), st.optDouble("guidedStartDist", 0.0),
             ),
             snapshot.getLong("elapsedMs"), snapshot.getLong("savedAt"),
             snapshot.getDouble("distance"), snapshot.getDouble("estimatedDistance"),

@@ -196,7 +196,7 @@ const Today = (() => {
 
         let extras = "";
         if (isToday) {
-            const ranEasy = today.done.runs.length && today.plan.role !== "quality";
+            const ranEasy = today.done.runs.length && !["quality", "race"].includes(today.plan.role);
             const foot = today.done.extras.some(x => x.title === "Foot core");
             if (ranEasy && !foot) extras += `<p class="today-also">Five minutes of foot core now? It cut running injuries by more than half in a year-long trial. <button class="btn-small" id="today-foot">Start foot core</button></p>`;
             const tests = runs.filter(r => r.activity === "strength" && r.title === "Calf test");
@@ -336,7 +336,11 @@ const Today = (() => {
             <h3>What for?</h3>
             <div class="plan-goals">${Object.keys(P().GOALS).map(k => `<button class="plan-goal${draft.goal === k ? " on" : ""}" data-goal="${k}">${escapeHtml(P().GOALS[k].label)}</button>`).join("")}</div>
             ${raceGoal ? `<label class="gym-field">Race day (optional) <input type="date" id="plan-race" value="${draft.raceDate ? R().dayKey(draft.raceDate) : ""}"></label>
-                <p class="gym-why">With a date, the two weeks before it ease off (a taper) so you start fresh.</p>` : ""}`}
+                <p class="gym-why">With a date, the two weeks before it ease off (a taper) so you start fresh. On the day, the app coaches you kilometre by kilometre.</p>
+                ${draft.raceDate ? raceFields() : ""}` : ""}
+            ${P().GOALS[draft.goal].quality.includes("intervals") ? `<h3>Interval reps</h3>
+            <div class="plan-days reps">${[null].concat(P().REP_METRES).map(m => `<button class="plan-rep${(draft.repM || null) === m ? " on" : ""}" data-rep="${m || ""}">${m ? RunAnalysis.segmentMetres({ distanceM: m }) : "Auto"}</button>`).join("")}</div>
+            <p class="gym-why">Auto picks one that takes you 3 to 4 and a half minutes.</p>` : ""}`}
             <h3>Run days</h3>
             ${dayChips("run", d.runDays)}
             <p class="gym-why">${escapeHtml(shape)}</p>
@@ -357,11 +361,44 @@ const Today = (() => {
         bindPlan();
     }
 
+    // The goal time and the course, once there's a race date
+    function raceFields() {
+        const m = P().GOALS[draft.goal].raceM, c = draft.raceCourse;
+        const fits = c && P().courseFits(c.points[c.points.length - 1][0], m);
+        const own = courseRuns(m);
+        return `<label class="gym-field">Goal time (optional) <input type="text" id="plan-goal-time" inputmode="numeric" placeholder="From your runs" value="${draft.raceGoalS ? formatDuration(draft.raceGoalS) : ""}"></label>
+            <label class="gym-field">Course (optional) <select id="plan-course">
+                <option value="">Flat, or don't know</option>
+                ${c ? `<option value="keep" selected>${escapeHtml(c.name)}</option>` : ""}
+                ${own.map(r => `<option value="${r.runId}">Your run: ${escapeHtml(formatRunDate(r.startTime))}, ${(r.distance / 1000).toFixed(1)} km, +${r.elevation.gain} m</option>`).join("")}
+                <option value="gpx">From a GPX file…</option></select></label>
+            <input type="file" id="plan-gpx" accept=".gpx,application/gpx+xml,application/octet-stream,text/xml" style="display:none;">
+            <p class="gym-why">${c && !fits ? `That course isn't ${RunAnalysis.formatDistance(m)} long, so it won't be used.` : "The course's hills set each kilometre's pace. Many races put a GPX file on their site."}</p>`;
+    }
+
+    // Your runs of about the race's length with known hills, newest first
+    const courseRuns = (m) => lastRuns.filter(r => !r.activity && r.elevation && r.elevation.points && P().courseFits(r.distance, m))
+        .sort((a, b) => b.startTime - a.startTime).slice(0, 8);
+
+    // A course's hills from its GPX file, by the same terrain model as your runs
+    function courseFromGpx(file) {
+        const m = P().GOALS[draft.goal].raceM;
+        return file.text().then(text => {
+            const series = RunAnalysis.fromGpx(text);
+            if (!series) throw new Error("there's no route in that file");
+            const length = series[series.length - 1].distance;
+            if (!P().courseFits(length, m)) throw new Error(`that route is ${(length / 1000).toFixed(1)} km, and the race is ${RunAnalysis.formatDistance(m)}`);
+            return Enrich.elevation({ distance: length, timeSeries: series });
+        }).then(e => ({ name: file.name.replace(/\.gpx$/i, "").slice(0, 40) + ` (+${e.gain} m)`, points: e.points }));
+    }
+
     function bindPlan() {
         const s = screen();
         const on = (id, ev, fn) => { const b = s.querySelector("#" + id); if (b) b.addEventListener(ev, fn); };
         on("plan-back", "click", () => closePlan(false));
         s.querySelectorAll("[data-goal]").forEach(b => b.addEventListener("click", () => {
+            // A goal time is for its distance
+            if (draft.goal !== b.dataset.goal) draft.raceGoalS = null;
             draft.goal = b.dataset.goal;
             if (P().GOALS[draft.goal].runWalk) draft.runWalk = true;
             renderPlan();
@@ -374,7 +411,32 @@ const Today = (() => {
             if (b.dataset.kind === "run") setDays(next, d.gymDays); else setDays(d.runDays, next);
             renderPlan();
         }));
-        on("plan-race", "change", (e) => { draft.raceDate = e.target.value ? new Date(e.target.value + "T09:00").getTime() : null; });
+        on("plan-race", "change", (e) => { draft.raceDate = e.target.value ? new Date(e.target.value + "T09:00").getTime() : null; renderPlan(); });
+        on("plan-goal-time", "change", (e) => {
+            const text = e.target.value.trim();
+            draft.raceGoalS = text ? P().parseGoalTime(text, P().GOALS[draft.goal].raceM) : null;
+            if (text && !draft.raceGoalS) alert("That doesn't look like a time for this distance. Try 24:30 or 1:55:00.");
+            e.target.value = draft.raceGoalS ? formatDuration(draft.raceGoalS) : "";
+        });
+        on("plan-course", "change", (e) => {
+            const v = e.target.value;
+            if (v === "gpx") return s.querySelector("#plan-gpx").click();
+            const r = lastRuns.find(x => String(x.runId) === v);
+            if (r) draft.raceCourse = { name: `Your run: ${formatRunDate(r.startTime)}`, points: r.elevation.points };
+            else if (v !== "keep") draft.raceCourse = null;
+        });
+        on("plan-gpx", "change", (e) => {
+            const file = e.target.files[0];
+            if (!file) return renderPlan();
+            const mine = draft;
+            showToast("Reading the course's hills…", 20000);
+            courseFromGpx(file).then(c => { mine.raceCourse = c; showToast("Course added.", 2000); }, err => {
+                showToast("", 1);
+                alert("Couldn't use that course: " + (err && err.message || err));
+            }).then(() => { if (draft === mine && s.style.display !== "none") renderPlan(); });
+        });
+        on("plan-gpx", "cancel", () => renderPlan());
+        s.querySelectorAll("[data-rep]").forEach(b => b.addEventListener("click", () => { draft.repM = Number(b.dataset.rep) || null; renderPlan(); }));
         on("plan-runwalk", "change", (e) => { draft.runWalk = e.target.checked; });
         on("plan-remind", "change", (e) => { draft.remind = e.target.checked; });
         s.querySelectorAll("input[name=plan-shoe]").forEach(r => r.addEventListener("change", () => {
@@ -421,9 +483,13 @@ const Today = (() => {
     }
 
     function init() {
-        render();
-        Enrich.todayWeather().then(w => { if (w) { weather = w; render(); } }).catch(() => {});
-        document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
+        // Android keeps the app alive for days, so today's heat is asked for again (Enrich keeps it 30 minutes)
+        const refresh = () => {
+            render();
+            Enrich.todayWeather().then(w => { if (w && w !== weather) { weather = w; render(); } }).catch(() => {});
+        };
+        refresh();
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
     }
 
     // Your shoes, for the run details page: [{ id, name }]

@@ -18,7 +18,9 @@
 //
 // The plan is a record in the course progress store, so it syncs and backs up:
 //   { progressId: "training-plan", goal, runDays, gymDays, runWalk, raceDate,
-//     startedAt, p5 (5K pace, flat and cool), p5Basis: "flat", p5At, weeks: { "2026-11-09": { runDays, gymDays } }, sickUntil, remind }
+//     startedAt, p5 (5K pace, flat and cool), p5Basis: "flat", p5At, weeks: { "2026-11-09": { runDays, gymDays } }, sickUntil, remind,
+//     repM (interval reps in metres; unset: by your pace), raceGoalS (a time you're after),
+//     raceCourse: { name, points: [[distance m, elevation m], ...] } }
 // Days are 0 (Monday) to 6 (Sunday).
 
 const TrainingPlan = (() => {
@@ -30,15 +32,16 @@ const TrainingPlan = (() => {
 
     const GOALS = {
         fitter: { label: "Run more, feel fitter", quality: ["strides", "cruise", "intervals"], longCapKm: 14, easy: [20, 50] },
-        "5k": { label: "A faster 5K", quality: ["intervals", "strides", "cruise"], longCapKm: 12, easy: [20, 45] },
-        "10k": { label: "A faster 10K", quality: ["cruise", "intervals", "strides"], longCapKm: 16, easy: [25, 50] },
-        half: { label: "A half marathon", quality: ["cruise", "strides", "tempo"], longCapKm: 20, easy: [25, 60] },
+        "5k": { label: "A faster 5K", quality: ["intervals", "strides", "cruise"], longCapKm: 12, easy: [20, 45], raceM: 5000 },
+        "10k": { label: "A faster 10K", quality: ["cruise", "intervals", "strides"], longCapKm: 16, easy: [25, 50], raceM: 10000 },
+        half: { label: "A half marathon", quality: ["cruise", "strides", "tempo"], longCapKm: 20, easy: [25, 60], raceM: 21097.5 },
         start: { label: "Start running (run-walk)", quality: [], longCapKm: 6, easy: [15, 35], runWalk: true },
     };
 
     const ra = () => typeof RunAnalysis !== "undefined" ? RunAnalysis : require("./analysis.js");
     const wr = () => typeof WeeklyReport !== "undefined" ? WeeklyReport : require("./weekly-report.js");
     const pace = (s) => { const t = Math.round(s); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+    const clock = (s) => s >= 3600 ? `${Math.floor(s / 3600)}:${pace(s % 3600).padStart(5, "0")}` : pace(s);
     const spoken = (s) => { const t = Math.round(s), m = Math.floor(t / 60), r = t % 60; return r ? `${m} ${r < 10 ? "oh " + r : r} per kilometre` : `${m} minutes per kilometre`; };
     const round5 = (x) => Math.round(x / 5) * 5;
     const median = (xs) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -176,9 +179,81 @@ const TrainingPlan = (() => {
         return segs;
     }
 
+    // How far an interval rep is: the longest of these that takes 4 and a half minutes
+    // at most, so the session is the same work at any pace, or the one you chose
+    const REP_METRES = [1000, 800, 600, 400];
+    const repMetres = (p) => REP_METRES.slice(0, 3).find(m => p * m / 1000 <= 270) || 600;
+
+    // `workMin` minutes of hard running as reps of `m` metres at pace `p` (null: by feel)
+    function distanceReps(m, workMin, p) {
+        const est = p || 360, short = m <= 400;
+        const n = Math.max(3, Math.min(10, Math.round(workMin * 60 / (est * m / 1000))));
+        const segs = [seg("warmup", 10, "easy", "Intervals. Warm up: 10 minutes easy.", { label: "Warm up", intensity: "Easy" })];
+        for (let i = 1; i <= n; i++) {
+            segs.push(seg("sprint", est * m / 60000, "cruise", `Rep ${i} of ${n}. ${m === 1000 ? "1 kilometre" : `${m} metres`}${p ? ` at ${spoken(p)}` : ""}. Hard but even.`,
+                { label: `Rep ${i}`, intensity: p ? `${pace(p)} /km · hard but even` : "Hard but even", pace: p || null, distanceM: m }));
+            if (i < n) segs.push(seg("jog", short ? 1.5 : 2, "recover", `Easy jog, ${short ? "90 seconds" : "2 minutes"}.`, { label: "Easy", intensity: "Jog or walk" }));
+        }
+        segs.push(seg("cooldown", 5, "cooldown", "Cool down: five minutes easy. That's the work done.", { label: "Cool down", intensity: "Easy" }));
+        return { n, segs };
+    }
+
+    // Race day, a kilometre at a time. The target is the time you set, or what your
+    // speed curve says you can hold that long in today's heat. Hills move each
+    // kilometre's pace but not the effort (Minetti's cost of running on a slope), and an
+    // even effort is the quickest way round. { title, targetS, segs, ... }, or null
+    // without anything to go on.
+    function raceDay(plan, { runs, now, p5, weather }) {
+        const goal = GOALS[plan.goal] || {}, m = goal.raceM;
+        if (!m) return null;
+        const flat = ra().racePace(runs || [], m, now) || (p5 ? p5 * Math.pow(m / 5000, 0.06) : null);
+        if (!flat && !plan.raceGoalS) return null;
+        const slower = ra().heatSlowdown(weather);
+        const course = raceCourse(plan, m);
+        const parts = [];
+        // What's left past the last full kilometre goes with it, unless it's most of one
+        for (let d = 0; d < m;) { const len = m - d < 1500 ? m - d : 1000; parts.push({ from: d, len, hill: course ? ra().flatMetres(course, d, d + len) / len : 1 }); d += len; }
+        const effort = parts.reduce((a, x) => a + x.hill * x.len / 1000, 0);
+        const even = plan.raceGoalS ? plan.raceGoalS / effort : flat * (1 + slower);
+        parts.forEach(x => { x.pace = Math.round(even * x.hill); });
+        const targetS = Math.round(parts.reduce((a, x) => a + x.pace * x.len / 1000, 0));
+        const name = ra().formatDistance(m), avgHill = effort / (m / 1000);
+        const slope = (x) => x.hill > avgHill * 1.02 ? "Uphill: hold the effort, not the pace. " : x.hill < avgHill * 0.98 ? "Downhill: let it roll. " : "";
+        const segs = parts.map((x, i) => seg("run", x.pace * x.len / 60000, "race",
+            i === 0 ? `Race. ${name === "Half marathon" ? name : `${m / 1000} kilometres`}, target ${spokenTime(targetS)}. First kilometre: ${spoken(x.pace)}. ${slope(x)}Don't go out quicker than that.`
+                : i === parts.length - 1 ? `Last kilometre! ${spoken(x.pace)}. ${slope(x)}`.trim()
+                : `Next: ${spoken(x.pace)}. ${slope(x)}`.trim(),
+            { label: `Km ${i + 1}`, intensity: `${pace(x.pace)} /km`, pace: x.pace, distanceM: x.len }));
+        return { name, metres: m, targetS, segs, slower: plan.raceGoalS ? 0 : slower, hilly: !!course, paces: parts.map(x => x.pace), avg: targetS / (m / 1000) };
+    }
+
+    const spokenTime = (s) => {
+        const h = Math.floor(s / 3600), min = Math.floor(s % 3600 / 60), sec = s % 60;
+        return [h && `${h} hour${h > 1 ? "s" : ""}`, min && `${min} minute${min > 1 ? "s" : ""}`, sec && `${sec} seconds`].filter(Boolean).join(" ");
+    };
+
+    // The course's hills, stretched to the race's length (GPS never measures it exactly);
+    // null without one, or if it's a course for another distance
+    function raceCourse(plan, m) {
+        const pts = plan.raceCourse && plan.raceCourse.points;
+        if (!pts || pts.length < 2 || !courseFits(pts[pts.length - 1][0], m)) return null;
+        const k = m / pts[pts.length - 1][0];
+        return { elevation: { points: pts.map(([d, e]) => [d * k, e]) } };
+    }
+    const courseFits = (length, m) => Math.abs(length / m - 1) <= 0.1;
+
+    // A goal time as typed: "24:30", "1:55:00", or for a half "1:55" (hours). Seconds, or
+    // null if nobody runs that distance in it
+    function parseGoalTime(text, m) {
+        const ms = ra().parseDuration(text);
+        if (ms == null) return null;
+        const ok = (s) => s / (m / 1000) >= 150 && s / (m / 1000) <= 900;
+        return [ms / 1000, ms / 1000 * 60].find(ok) || null;
+    }
+
     const minutesOf = (segs) => Math.round(segs.reduce((a, s) => a + s.duration, 0));
 
-    function qualitySession(type, blockWeek, p, easyMin, runWalk, slower) {
+    function qualitySession(type, blockWeek, p, easyMin, runWalk, slower, repM) {
         const k = blockWeek === 3 ? 0 : blockWeek; // the easier week repeats week one
         const heat = (x) => x && Math.round(x * (1 + slower) / 5) * 5;
         if (type === "strides") {
@@ -195,9 +270,13 @@ const TrainingPlan = (() => {
             const segs = repsSession(1, m, 0, t, "Tempo", "Steady and strong");
             return { title: `Tempo: ${m} min`, segs, about: `${minutesOf(segs)} min: ${m} minutes ${t ? `at ${pace(t)} /km` : "steady and strong (6-7 of 10)"}.`, why: "Long steady running just under threshold, for the half." };
         }
-        const n = 4 + k, i = heat(p && p.interval);
-        const segs = repsSession(n, 3, 2, i, "Intervals", "Hard but even");
-        return { title: `Intervals: ${n} × 3 min`, segs, about: `${minutesOf(segs)} min: ${n} × 3 minutes ${i ? `at ${pace(i)} /km` : "hard but even (8 of 10)"}, two minutes easy between.`, why: "Around 5K pace: the session that moves your 5K most." };
+        // Reps of a real distance, the same one each time, so you can compare them
+        const m = repM || (p ? repMetres(p.interval) : 400);
+        // Shorter reps with a shorter rest go a little quicker
+        const i = heat(p && (m <= 400 ? round5(p.interval * 0.97) : p.interval));
+        const { n, segs } = distanceReps(m, 12 + 3 * k, i);
+        const far = ra().segmentMetres({ distanceM: m });
+        return { title: `Intervals: ${n} × ${far}`, segs, about: `About ${minutesOf(segs)} min: ${n} × ${far} ${i ? `at ${pace(i)} /km (${pace(i * m / 1000)} each)` : "hard but even (8 of 10)"}, ${m <= 400 ? "90 seconds" : "two minutes"} easy between.`, why: "Around 5K pace: the session that moves your 5K most. The reps are measured by GPS, so the report can set them against last time's." };
     }
 
     // ─── One day ─────────────────────────────────────────────────────────────
@@ -259,6 +338,17 @@ const TrainingPlan = (() => {
 
         const raceToday = plan.raceDate && R.dayKey(plan.raceDate) === R.dayKey(day);
         if (raceToday) {
+            const race = raceDay(plan, { runs: ctx.runs, now: before, p5: ctx.p5, weather: isToday ? ctx.weather : null });
+            if (race) {
+                if (race.slower > 0.005) notes.push(`${Math.round(race.slower * 100)}% slower than on a cool day, for today's heat.`);
+                if (!isToday && !plan.raceGoalS) notes.push("The target moves with your runs until then, and with the heat on the day.");
+                notes.push(`Km by km${race.hilly ? ", for the course's hills" : ""}: ${race.paces.map(pace).join(", ")}.`);
+                notes.push("Tap Start as you cross the start line: there's no countdown. Hold Finish at the end, whatever the GPS says.");
+                const about = `${plan.raceGoalS ? "Your goal" : "Target"}: ${clock(race.targetS)}, about ${pace(race.avg)} /km.`;
+                return { kind: "run", role: "race", title: `Race day: ${race.name}`, about, why: plan.raceGoalS ? "The time you set, spread for an even effort." : "Your best recent stretches, stretched to this distance. An even effort is the quickest way round, so the first kilometre should feel too easy.",
+                    minutes: Math.round(race.targetS / 60), notes, blockText, gymToo: false,
+                    session: { title: `Race: ${race.name}`, type: "plan", description: about, segments: race.segs, plan: { role: "race", day: R.dayKey(day) }, race: { metres: race.metres, targetS: race.targetS } } };
+            }
             return { kind: "run", role: "race", title: "Race day", about: "Start easy for the first kilometre, then settle in. Good luck!", why: "Everything this block built up to.", minutes: null, session: null, notes, blockText, gymToo: false };
         }
         if (w.toRace === 0 && role === "long") {
@@ -284,7 +374,7 @@ const TrainingPlan = (() => {
             } else if (kind === "quality") {
                 const list = goal.quality;
                 const type = w.toRace != null && w.toRace <= 1 ? "strides" : list[(w.index + (role === "quality2" ? 1 : 0)) % list.length];
-                out = qualitySession(type, w.blockWeek, p, easyMin, runWalk, slower);
+                out = qualitySession(type, w.blockWeek, p, easyMin, runWalk, slower, plan.repM);
                 if (!p && type !== "strides") notes.push("Paces will come from your predicted 5K once you have a run of 1.5 km or more.");
                 if (slower > 0.005) notes.push(`Paces are ${Math.round(slower * 100)}% easier for today's heat.`);
             } else if (kind === "long") {
@@ -428,6 +518,7 @@ const TrainingPlan = (() => {
     return {
         ID, GOALS, easySession, DAY_NAMES, LONG_SPIKE, defaults, gymDaysFor, weekDays, keepPast, roles, baseline, paces,
         dayPlan, week, weekInfo, strengthWeek, doneOn, weekTarget, streak, comeback, paceSuggestion, usualTime, nextReminder,
+        raceDay, courseFits, parseGoalTime, REP_METRES,
     };
 })();
 

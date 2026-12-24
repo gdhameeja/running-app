@@ -72,6 +72,8 @@ data class GuidedSegment(
     val game: String? = null,
     /** What's chasing you in a "chase": "zombie", "dog", "bus". */
     val chaser: String? = null,
+    /** Ends after this many metres, not after [durationSec], which is then how long that should take. */
+    val distanceM: Double? = null,
 )
 
 /** The ghost to race: finish line in metres and its run (moving time vs distance). */
@@ -115,6 +117,9 @@ data class EngineState(
     val ghostDoneAnnounced: Boolean,
     val everFixed: Boolean,
     val pausedAt: Long,
+    /** Where the current guided segment began; null in runs saved before segments could go by distance. */
+    val guidedStartMs: Long? = null,
+    val guidedStartDist: Double = 0.0,
 )
 
 /**
@@ -394,9 +399,17 @@ class RunEngine(val config: RunConfig, now: Long) {
         private set
     private var guidedStarted = false
     private val announcedWarnings = mutableSetOf<Int>()
-    private val guidedSegmentEnds: List<Long> = config.guided.orEmpty().runningFold(GUIDED_COUNTDOWN_MS) { acc, s ->
-        acc + s.durationSec * 1000L
-    }
+    // A session that opens with a distance (a race) counts from the off, with no countdown
+    private var guidedStartMs = if (config.guided?.firstOrNull()?.distanceM != null) 0L else GUIDED_COUNTDOWN_MS
+    private var guidedStartDist = 0.0
+    /**
+     * When each guided segment began (moving ms), then when the last one ended. Segments
+     * by distance end whenever you've covered it, so the run's report needs these.
+     */
+    val guidedMarks: MutableList<Long> = mutableListOf()
+    val guidedByDistance = config.guided.orEmpty().any { it.distanceM != null }
+    /** Race day: kilometre by kilometre against a target, until you stop it yourself at the line. */
+    private val racing = config.guided?.lastOrNull()?.role == "race"
 
     /** Tune-In runs: coaches each segment's target pace (null for other runs). */
     val coach: PaceCoach? = if (PaceCoach.isCoached(config.guided)) PaceCoach(config.guided!!) else null
@@ -470,7 +483,7 @@ class RunEngine(val config: RunConfig, now: Long) {
     fun state() = EngineState(
         nextMilestone, lastMilestoneTime - startTime, lastTimeSeriesDistance, lastTimeSeriesTime, stepCount,
         guidedIndex, guidedStarted, guidedCompleted, ghostWon, cueDistance, cueGap, cueAt - startTime, cueLeader,
-        ghostDoneAnnounced, everFixed, if (status == Status.PAUSED) pausedAt else 0L,
+        ghostDoneAnnounced, everFixed, if (status == Status.PAUSED) pausedAt else 0L, guidedStartMs, guidedStartDist,
     )
 
     /**
@@ -493,6 +506,9 @@ class RunEngine(val config: RunConfig, now: Long) {
         guidedIndex = s.guidedIndex
         guidedStarted = s.guidedStarted
         guidedCompleted = s.guidedCompleted
+        guidedStartMs = s.guidedStartMs
+            ?: (GUIDED_COUNTDOWN_MS + config.guided.orEmpty().take(max(0, s.guidedIndex)).sumOf { it.durationSec * 1000L })
+        guidedStartDist = s.guidedStartDist
         ghostWon = s.ghostWon
         cueDistance = s.cueDistance
         cueGap = s.cueGap
@@ -736,9 +752,57 @@ class RunEngine(val config: RunConfig, now: Long) {
     fun guidedRemainingMs(now: Long): Long {
         val segments = config.guided ?: return 0
         val elapsed = elapsedMs(now)
-        if (guidedIndex < 0) return max(0, GUIDED_COUNTDOWN_MS - elapsed)
-        if (guidedIndex >= segments.size) return 0
-        return max(0, guidedSegmentEnds[guidedIndex + 1] - elapsed)
+        if (guidedIndex < 0) return max(0, guidedStartMs - elapsed)
+        val seg = segments.getOrNull(guidedIndex) ?: return 0
+        val metres = guidedRemainingM() ?: return max(0, guidedStartMs + seg.durationSec * 1000L - elapsed)
+        // By distance: about how long the rest should take
+        return (metres / seg.distanceM!! * seg.durationSec * 1000).roundToLong()
+    }
+
+    /** Metres left in the current segment, or null when it goes by time. */
+    fun guidedRemainingM(): Double? {
+        val metres = config.guided?.getOrNull(guidedIndex)?.distanceM ?: return null
+        return max(0.0, guidedStartDist + metres - totalDistance)
+    }
+
+    /** What's left of the current segment, to show: "240 m" or "1:25". */
+    fun guidedLeft(now: Long): String =
+        guidedRemainingM()?.let { "${(it / 10).roundToLong() * 10} m" } ?: formatTime(guidedRemainingMs(now) / 1000)
+
+    /** When and where (moving ms, metres) the segment being run ended, or null if it hasn't. */
+    private fun segmentEnd(seg: GuidedSegment, elapsed: Long): Pair<Long, Double>? {
+        val timeUp = guidedStartMs + seg.durationSec * 1000L
+        val metres = seg.distanceM ?: return if (elapsed >= timeUp) timeUp to totalDistance else null
+        val end = guidedStartDist + metres
+        if (totalDistance >= end) return crossedAt(end, elapsed) to end
+        // No GPS to measure it by: go by the time it should take. A race waits for the signal instead
+        return if (gpsLost && seg.role != "race" && elapsed >= timeUp) elapsed to totalDistance else null
+    }
+
+    /** The moment you passed [metres], between the two fixes either side of it. */
+    private fun crossedAt(metres: Double, elapsed: Long): Long {
+        val i = track.indexOfLast { it.distance < metres }
+        val a = track.getOrNull(i) ?: return elapsed
+        val b = track.getOrNull(i + 1) ?: return elapsed
+        return (a.time + (b.time - a.time) * (metres - a.distance) / (b.distance - a.distance)).roundToLong().coerceIn(guidedStartMs, elapsed)
+    }
+
+    /** When a race at its target paces passes [metres], in ms. */
+    private fun raceTargetAt(metres: Double): Double {
+        var left = metres
+        var ms = 0.0
+        for (s in config.guided.orEmpty()) {
+            val d = minOf(left, s.distanceM ?: return ms)
+            ms += d * (s.pace ?: return ms)
+            left -= d
+        }
+        return ms
+    }
+
+    private fun raceFinished(elapsed: Long): String {
+        val metres = config.guided.orEmpty().sumOf { it.distanceM ?: 0.0 }
+        return "That's ${spokenMetres(metres)} by GPS, in ${PaceCoach.spokenSeconds((elapsed / 1000.0).roundToLong().toInt())}. " +
+            "Keep going to the line, then hold Finish."
     }
 
     private fun tickGuided(now: Long): List<String> {
@@ -747,17 +811,32 @@ class RunEngine(val config: RunConfig, now: Long) {
         val speech = mutableListOf<String>()
         if (!guidedStarted) {
             guidedStarted = true
-            speech += "Get ready. Starting in 5 seconds."
+            if (guidedStartMs > 0) speech += "Get ready. Starting in 5 seconds."
         }
 
         val elapsed = elapsedMs(now)
-        // Segment i runs from guidedSegmentEnds[i] to guidedSegmentEnds[i + 1].
-        val index = guidedSegmentEnds.indexOfLast { it <= elapsed }
+        var index = guidedIndex
+        if (index < 0 && elapsed >= guidedStartMs) {
+            index = 0
+            guidedMarks += guidedStartMs
+        }
+        while (index in segments.indices) {
+            val (endMs, endDist) = segmentEnd(segments[index], elapsed) ?: break
+            guidedStartMs = endMs
+            guidedStartDist = endDist
+            guidedMarks += endMs
+            index++
+        }
         if (index >= segments.size) {
             guidedIndex = segments.size
             guidedCompleted = true
             coach?.finish(elapsed, totalDistance)
             funCoach?.finish(elapsed, totalDistance, stepsOrNull)?.let { speech += it }
+            // GPS seldom agrees with a race's own measuring: the run goes on until you stop it at the line
+            if (racing) {
+                speech += raceFinished(guidedStartMs)
+                return speech
+            }
             speech += "Workout complete! Great job!"
             speech += workoutOver(now)
             return speech
@@ -769,7 +848,8 @@ class RunEngine(val config: RunConfig, now: Long) {
                 // The pace coach announces its own segments, with their pace
                 val coached = coach?.startSegment(index, elapsed, totalDistance).orEmpty()
                 val game = funCoach?.startSegment(index, elapsed, totalDistance, stepsOrNull)
-                tone(Tones.forSegment(segments[index]))
+                // In a race the kilometre's own tone has just played
+                if (!racing || index == 0) tone(Tones.forSegment(segments[index]))
                 game?.first?.let { speech += it }
                 speech += coached.ifEmpty { listOf(segmentAnnouncement(segments[index])) }
                 game?.second?.let { speech += it }
@@ -780,7 +860,15 @@ class RunEngine(val config: RunConfig, now: Long) {
         funCoach?.let { speech += it.tick(elapsed, totalDistance) }
 
         val seg = segments[index]
-        val remaining = (guidedSegmentEnds[index + 1] - elapsed) / 1000.0
+        val metresLeft = guidedRemainingM()
+        if (metresLeft != null) {
+            val at = if (!racing) 100 else if (index == segments.lastIndex) 400 else return speech
+            if (metresLeft <= at && seg.distanceM!! >= 3 * at.coerceAtMost(100) && announcedWarnings.add(at)) {
+                speech += if (racing) "400 metres to go. Everything you've got." else "100 metres to go."
+            }
+            return speech
+        }
+        val remaining = (guidedStartMs + seg.durationSec * 1000L - elapsed) / 1000.0
         val warnings = listOf(10 to 20, 3 to 10, 2 to 10, 1 to 10)
         for ((at, minDuration) in warnings) {
             if (remaining <= at && remaining > at - 1 && seg.durationSec > minDuration && announcedWarnings.add(at)) {
@@ -800,7 +888,7 @@ class RunEngine(val config: RunConfig, now: Long) {
     private fun segmentAnnouncement(seg: GuidedSegment): String {
         seg.say?.let { return it }
         val d = seg.durationSec
-        val durStr = if (d >= 60) {
+        val durStr = if (seg.distanceM != null) spokenMetres(seg.distanceM) else if (d >= 60) {
             val mins = d / 60
             val secs = d % 60
             "$mins minute${if (mins > 1) "s" else ""}" + if (secs > 0) " $secs seconds" else ""
@@ -827,6 +915,13 @@ class RunEngine(val config: RunConfig, now: Long) {
                 val diffStr = formatTime((abs(ghostTime - elapsed) / 1000).roundToLong())
                 if (elapsed < ghostTime) msg += " $diffStr ahead of your ghost."
                 else if (elapsed > ghostTime) msg += " $diffStr behind your ghost."
+            }
+        } else if (racing && !guidedCompleted) {
+            val diff = (elapsed - raceTargetAt(km * 1000.0)) / 1000
+            msg += when {
+                abs(diff) < 3 -> " Right on target."
+                diff < 0 -> " ${PaceCoach.spokenSeconds(abs(diff).roundToLong().toInt())} ahead of target."
+                else -> " ${PaceCoach.spokenSeconds(diff.roundToLong().toInt())} behind target."
             }
         } else if ((coach == null || guidedCompleted) && kmCovered == 1) {
             // Against your usual for this kilometre; not while the coach is giving you paces
