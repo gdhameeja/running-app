@@ -21,6 +21,10 @@ const WeekReport = (() => {
     const idFor = (start) => PREFIX + WeeklyReport.dayKey(start);
     const latestWeek = (now = Date.now()) => WeeklyReport.addWeeks(WeeklyReport.monday(now), -1);
 
+    // A record's Monday in the time zone you're in now, from the date in its id:
+    // `weekStart` is midnight in whichever zone you were in when it was saved
+    const startOf = (r) => WeeklyReport.monday(new Date(r.progressId.slice(PREFIX.length) + "T12:00").getTime());
+
     const allRecords = () => getRecordsFrom(PREFIX);
 
     function store() {
@@ -31,10 +35,10 @@ const WeekReport = (() => {
     function load(start, fresh = false) {
         return Promise.all([allRecords(), getAllRuns(), profile()]).then(([records, runs, me]) => {
             const mine = records.find(r => r.progressId === idFor(start));
-            record = mine || { progressId: idFor(start), weekStart: start };
+            record = Object.assign(mine || { progressId: idFor(start) }, { weekStart: start });
             if (!fresh && start !== latestWeek() && record.report) return record;
             return Enrich.dailyHealth().then(health => {
-                const paused = new Set(records.filter(r => r.paused).map(r => r.weekStart));
+                const paused = new Set(records.filter(r => r.paused).map(startOf));
                 record.report = WeeklyReport.build({ sessions: runs, start, health, paused, planned: Today.plannedFor(start) });
                 record.report.fitness = fitness(runs, record.report.weekEnd, me);
                 return record;
@@ -181,8 +185,12 @@ const WeekReport = (() => {
         on("wr-profile", "click", () => askProfile().then(ok => ok && load(record.weekStart, true).then(store).then(render)));
         on("wr-plan", "click", (e) => {
             const week = e.currentTarget.dataset.week;
+            const go = () => Today.openPlan(week ? { week: Number(week) } : {});
+            // Closing goes back in the page's history; the plan adds its own entry once that's done
+            const popping = history.state && history.state.weekReport;
+            if (popping) window.addEventListener("popstate", () => setTimeout(go, 0), { once: true });
             close(false);
-            Today.openPlan(week ? { week: Number(week) } : {});
+            if (!popping) go();
         });
         el.querySelectorAll("[data-feeling]").forEach(b => b.addEventListener("click", () => {
             record.feeling = b.dataset.feeling;
@@ -240,7 +248,7 @@ const WeekReport = (() => {
         if (!el) return Promise.resolve();
         const latest = latestWeek();
         return Promise.all([allRecords(), getAllRuns()]).then(([records, runs]) => {
-            const weeks = new Set(records.filter(r => r.report).map(r => r.weekStart));
+            const weeks = new Set(records.filter(r => r.report).map(startOf));
             if (WeeklyReport.tally(runs.filter(r => r.endTime), latest).sessions.length) weeks.add(latest);
             const list = [...weeks].sort((a, b) => b - a).slice(0, 12);
             if (!list.length) { el.innerHTML = ""; return; }

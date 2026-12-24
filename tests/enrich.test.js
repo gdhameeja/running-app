@@ -63,3 +63,16 @@ const weatherTest = (async function testWeatherNearMidnight() {
 
 // Async: the runner waits for it before the next file
 module.exports = weatherTest;
+
+(function testSleepFromTwoApps() {
+    const Enrich = require("../enrich.js"), W = require("../weekly-report.js");
+    const H = 3600000, now = new Date(2026, 11, 20, 9).getTime();
+    const s = Enrich.suggest([[now - 6 * H, now - H], [now - 5.9 * H, now - 1.1 * H]], [], now);
+    assert(s.sleepMin === 300 && s.feel === "tired", `The same night from two apps counts once (${s.sleepMin} min)`);
+    const nap = Enrich.suggest([[now - 10 * H, now - 4 * H], [now - 2 * H, now - H]], [], now);
+    assert(nap.sleepMin === 420, "A nap still adds up");
+    const nights = [];
+    for (let i = 0; i < 40; i++) { const end = now - i * 24 * H - 2 * H; nights.push([end - 8 * H, end]); if (i < 7) nights.push([end - 7 * H, end]); }
+    const sum = W.sleepSummary(nights, now + 15 * H);
+    assert(sum.known && sum.week === 480 && sum.change === 0, `Weekly report: counted once too (${sum.week} min)`);
+})();

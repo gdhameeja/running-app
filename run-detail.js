@@ -173,6 +173,7 @@ const RunDetail = (() => {
             const name = `run-${new Date(run.startTime).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.gpx`;
             if (NativeTracker.available) {
                 return NativeTracker.fileStart(name).then(() => NativeTracker.fileAppend(text)).then(() => NativeTracker.fileFinish())
+                    .catch(err => NativeTracker.fileCancel().catch(() => {}).then(() => { throw err; }))
                     .then(where => showToast(`Saved to ${where}. Upload it to Strava from strava.com/upload/select.`, 6000));
             }
             const a = document.createElement("a");

@@ -239,7 +239,7 @@ const WeeklyReport = (() => {
     // Each morning's sleep in minutes, naps added to the day they ended on
     function sleepByDay(sleep) {
         const days = new Map();
-        (sleep || []).forEach(([a, b]) => { const k = dayKey(b); days.set(k, (days.get(k) || 0) + (b - a) / 60000); });
+        ra().mergeSpans(sleep || []).forEach(([a, b]) => { const k = dayKey(b); days.set(k, (days.get(k) || 0) + (b - a) / 60000); });
         return days;
     }
 

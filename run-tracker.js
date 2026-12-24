@@ -43,6 +43,8 @@ let autoSaveInterval = null;
 let nativeResyncing = false;
 let nativeFinishedRunId = null;
 let lastLocalPauseToggle = 0;
+// A guided run or race is being set up (weather, paces, the ghost): another tap mustn't start a second one
+let settingUp = false;
 
 // A fresh run: everything but what it follows (guided, ghost), which is set up before Start
 function resetRun(activity) {
@@ -91,8 +93,9 @@ function speakText(text) {
 function startRun() {
     const { activity, justRun } = nextStart;
     nextStart.activity = null;
+    if (settingUp) return; // `justRun` is for the run being set up
     nextStart.justRun = false;
-    if (workoutInTheWay() || !canTrack()) return;
+    if (isRunLive() || workoutInTheWay() || !canTrack()) return;
     document.getElementById("start").disabled = true;
     if (window.speechSynthesis) speechSynthesis.cancel();
     resetRun(activity);
@@ -149,8 +152,27 @@ function startRun() {
                 return;
             }
             document.getElementById("start").disabled = false;
+            dropSetup();
             closeRunScreen();
+            alert("Could not start the run: " + (error && error.message || error));
         });
+}
+
+// Whether something is in the way of a guided run or race (and says what)
+function cannotSetUp(what) {
+    if (settingUp) return true;
+    if (isRunLive()) alert(`Stop your current run before starting ${what}.`);
+    else if (!workoutInTheWay() && canTrack()) return false;
+    nextStart.justRun = false;
+    return true;
+}
+
+// Nothing to follow after all: the next plain run mustn't inherit it
+function dropSetup() {
+    settingUp = false;
+    nextStart.justRun = false;
+    currentRun.guided = null;
+    currentRun.ghost = null;
 }
 
 function togglePause() {
@@ -329,11 +351,8 @@ document.addEventListener("visibilitychange", () => {
 // Starts a run against a ghost. `spec` says which ghost (see buildGhost in
 // ghost-race.js): a past run, or an even pace to a target time.
 function startGhostRaceMode(spec) {
-    if (isRunLive()) {
-        alert("Stop your current run before starting a ghost race.");
-        return;
-    }
-    if (workoutInTheWay() || !canTrack()) return;
+    if (cannotSetUp("a ghost race")) return;
+    settingUp = true;
     buildGhost(spec).then(ghost => {
         currentRun.ghost = {
             spec,
@@ -346,8 +365,12 @@ function startGhostRaceMode(spec) {
             finished: false,
         };
         showGhostPanel(ghost.label, ghost.pace);
+        settingUp = false;
         startRun();
-    }).catch(err => alert("Couldn't set up that ghost: " + (err && err.message || err)));
+    }).catch(err => {
+        dropSetup();
+        alert("Couldn't set up that ghost: " + (err && err.message || err));
+    });
 }
 
 // A Fun Run's games compare against your earlier Fun Runs: { easyPace, bestBurst, lastBurst, bestFinish, bestSteps }
@@ -371,49 +394,55 @@ function funRef(runs, now = Date.now()) {
 // A course session, a Tune-In run (courseId "tune-in") or a plan run ("plan"):
 // the last two are planned on the spot, with no course to enroll in
 function startGuidedSession(sess, courseId, levelKey, sessionIndex) {
-    if (isRunLive()) {
-        alert("Stop your current run before starting a guided run.");
-        return;
-    }
-    if (workoutInTheWay() || !canTrack()) return;
-    // Courses: at your own paces for today's heat. Fun Runs also suit the weather and
-    // hour, with your earlier games to beat
-    const fun = isFunRun(sess.segments);
-    if (!sess.fitted && (fun || COURSES.some(c => c.id === courseId))) {
-        const weather = Promise.race([Enrich.todayWeather(), new Promise(r => setTimeout(() => r(null), 1500))]);
-        Promise.all([weather, getAllRuns()]).then(([w, runs]) => {
-            const adapted = fun ? adaptFunRun(sess, w, new Date().getHours()) : { session: sess, notes: [] };
-            const p5 = RunAnalysis.fiveKOnDay(runs, { startTime: Date.now(), weather: w });
-            const ready = Object.assign({}, fitSession(adapted.session, p5), { fitted: true }, fun ? { fun: funRef(runs) } : {});
-            if (adapted.notes.length) showToast(adapted.notes.join(" · "), 4000);
-            return ready;
-        }).catch(() => Object.assign({}, sess, { fitted: true }, fun ? { fun: {} } : {}))
-            .then(ready => startGuidedSession(ready, courseId, levelKey, sessionIndex));
-        return;
-    }
+    if (cannotSetUp("a guided run")) return;
+    settingUp = true;
+    fitForToday(sess, courseId).then(ready => {
+        currentRun.guided = {
+            courseId, level: levelKey, sessionIndex, session: ready,
+            segments: ready.segments,
+            // From the service: where you are, the Tune-In coach and the Fun Run chase
+            currentSegmentIndex: -1, coachState: null, chase: null,
+        };
+        return enrolIfNew(courseId, levelKey).then(() => {
+            showGuidedPanel(ready);
+            settingUp = false;
+            // The service counts down and runs the segments
+            startRun();
+        });
+    }).catch(err => {
+        dropSetup();
+        alert("Couldn't start that session: " + (err && err.message || err));
+    });
+}
 
-    currentRun.guided = {
-        courseId, level: levelKey, sessionIndex, session: sess,
-        segments: sess.segments,
-        // From the service: where you are, the Tune-In coach and the Fun Run chase
-        currentSegmentIndex: -1, coachState: null, chase: null,
-    };
-    // Auto-enroll if not on this course. A session from another level than the
-    // one you're enrolled at is a one-off: a second enrolment would never get ticked.
-    getCourseProgress(courseId).then(progress => {
-        if (COURSES.some(c => c.id === courseId) && (!progress || progress.status !== "active")) {
-            return saveRecord({
-                progressId: `${courseId}-${levelKey}-${Date.now()}`,
-                courseId, level: levelKey,
-                startDate: Date.now(),
-                completedSessions: [],
-                status: "active"
-            });
-        }
-    }).then(() => {
-        showGuidedPanel(sess);
-        // The service counts down and runs the segments
-        startRun();
+// Courses: at your own paces for today's heat. Fun Runs also suit the weather and
+// hour, with your earlier games to beat. Tune-In and plan runs come ready made.
+function fitForToday(sess, courseId) {
+    const fun = isFunRun(sess.segments);
+    if (!fun && !COURSES.some(c => c.id === courseId)) return Promise.resolve(sess);
+    const weather = Promise.race([Enrich.todayWeather(), new Promise(r => setTimeout(() => r(null), 1500))]);
+    return Promise.all([weather, getAllRuns()]).then(([w, runs]) => {
+        const adapted = fun ? adaptFunRun(sess, w, new Date().getHours()) : { session: sess, notes: [] };
+        const p5 = RunAnalysis.fiveKOnDay(runs, { startTime: Date.now(), weather: w });
+        const ready = Object.assign({}, fitSession(adapted.session, p5), fun ? { fun: funRef(runs) } : {});
+        if (adapted.notes.length) showToast(adapted.notes.join(" · "), 4000);
+        return ready;
+    }).catch(() => Object.assign({}, sess, fun ? { fun: {} } : {}));
+}
+
+// Auto-enroll if not on this course. A session from another level than the
+// one you're enrolled at is a one-off: a second enrolment would never get ticked.
+function enrolIfNew(courseId, levelKey) {
+    if (!COURSES.some(c => c.id === courseId)) return Promise.resolve();
+    return getCourseProgress(courseId).then(progress => {
+        if (progress && progress.status === "active") return;
+        return saveRecord({
+            progressId: `${courseId}-${levelKey}-${Date.now()}`,
+            courseId, level: levelKey,
+            startDate: Date.now(),
+            completedSessions: [],
+            status: "active"
+        });
     });
 }
 
@@ -655,6 +684,7 @@ function handleNativeFinished(run) {
     currentRun.activity = meta.activity || null;
     const guidedDone = run.guided && run.guided.completed && meta.guided
         ? completeCourseSession(meta.guided.courseId, meta.guided.level, meta.guided.sessionIndex)
+            .catch(err => console.error("Course session not ticked:", err)) // never at the cost of the run
         : Promise.resolve();
     return guidedDone.then(() => {
         currentRun.paused = false;

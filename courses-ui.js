@@ -202,7 +202,7 @@ function renderSessionList(course, levelKey, progress) {
 }
 
 function markSessionComplete(sessionIndex) {
-    completeCourseSession(selectedCourseId, selectedLevel, sessionIndex).then(updateLevelView);
+    completeCourseSession(selectedCourseId, selectedLevel, sessionIndex).then(() => { updateLevelView(); CloudSync.soon(); });
 }
 
 // Ticks a session off (once); the last one finishes the course. Nothing when
@@ -270,6 +270,7 @@ document.getElementById("start-course").addEventListener("click", () => {
             status: "active"
         };
         saveRecord(progressData).then(() => {
+            CloudSync.soon();
             updateLevelView();
         });
     });
@@ -318,7 +319,7 @@ document.getElementById("acb-abandon").addEventListener("click", () => {
     getActiveCourses().then(active => {
         if (active.length > 0) {
             active[0].status = "abandoned";
-            saveRecord(active[0]).then(() => refreshActiveBanner());
+            saveRecord(active[0]).then(() => { CloudSync.soon(); refreshActiveBanner(); });
         }
     });
 });

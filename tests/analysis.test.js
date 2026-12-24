@@ -283,3 +283,14 @@ function RA_TRIM(run, ms) { return RunAnalysis.trimRun(run, ms); }
     const hot = runs.map(r => Object.assign({}, r, { weather: { feelsC: 38 } }));
     assertApprox(before / RA.speedCurve(hot, now)(600), 1.08, 0.002, "Best efforts are counted again once a run's weather arrives");
 })();
+
+(function testGhostSliceAfterAPause() {
+    const RA = require("../analysis.js");
+    // 40 s waiting for GPS at 600 m after a pause, then quicker: the best km starts there
+    const ts = [{ distance: 0, time: 0 }, { distance: 600, time: 240000 }, { distance: 600, time: 280000 }];
+    for (let d = 700; d <= 2000; d += 100) ts.push({ distance: d, time: 280000 + (d - 600) * 300 });
+    const best = RA.bestEffort(ts, 1000);
+    assert(best.startM === 600 && best.timeMs === 300000, "Best km starts after the wait");
+    assert(RA.timeAtDistance(RA.sliceSeries(ts, best.startM), 1000) === best.timeMs, "...and its ghost runs exactly that time");
+    assert(JSON.stringify(RA.mergeSpans([[5, 9], [0, 6], [9, 12], [1, 2]])) === "[[0,9],[9,12]]", "Overlapping spans are joined, ones that only touch kept");
+})();

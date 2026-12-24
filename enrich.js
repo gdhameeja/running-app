@@ -177,7 +177,7 @@ const Enrich = (() => {
 
     // Last night's sleep and resting heart rate against your usual: a suggested feel
     function suggest(sleep, resting, now) {
-        const night = sleep.filter(([, end]) => now - end < 16 * 3600000 && now >= end);
+        const night = RunAnalysis.mergeSpans(sleep.filter(([, end]) => now - end < 16 * 3600000 && now >= end));
         const sleepMin = night.length ? Math.round(night.reduce((s, [a, b]) => s + (b - a), 0) / 60000) : null;
         const todayRhr = resting.filter(([t]) => now - t < 24 * 3600000).map(x => x[1]);
         const before = resting.filter(([t]) => now - t >= 24 * 3600000).map(x => x[1]).sort((a, b) => a - b);

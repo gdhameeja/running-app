@@ -803,7 +803,7 @@ class RunEngine(val config: RunConfig, now: Long) {
         val durStr = if (d >= 60) {
             val mins = d / 60
             val secs = d % 60
-            if (secs > 0) "$mins minutes $secs seconds" else "$mins minute${if (mins > 1) "s" else ""}"
+            "$mins minute${if (mins > 1) "s" else ""}" + if (secs > 0) " $secs seconds" else ""
         } else "$d seconds"
         return "${segmentName(seg.type)}. ${seg.intensity}. $durStr."
     }

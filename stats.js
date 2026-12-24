@@ -54,7 +54,7 @@ const Stats = (() => {
     // Weeks (Monday first) of days back to a year ago: [[{ key, t, runs, gyms, walks, km, future }]]
     function calendar(sessions, now = Date.now(), weeks = 53) {
         const W = wr();
-        const byDay = new Map();
+        const byDay = new Map(), today = W.dayKey(now);
         sessions.filter(s => s.endTime && !(s.activity === "strength" && s.light)).forEach(s => {
             const k = W.dayKey(s.startTime);
             const d = byDay.get(k) || { runs: 0, gyms: 0, walks: 0, km: 0 };
@@ -68,7 +68,7 @@ const Stats = (() => {
             for (let i = 0; i < 7; i++) {
                 const d = new Date(W.addWeeks(first, w)); d.setDate(d.getDate() + i); d.setHours(12);
                 const k = W.dayKey(d.getTime());
-                col.push(Object.assign({ key: k, t: d.getTime(), future: d.getTime() > now }, byDay.get(k) || { runs: 0, gyms: 0, walks: 0, km: 0 }));
+                col.push(Object.assign({ key: k, t: d.getTime(), future: k > today }, byDay.get(k) || { runs: 0, gyms: 0, walks: 0, km: 0 }));
             }
             out.push(col);
         }
@@ -93,9 +93,10 @@ const Stats = (() => {
 
     // ─── Records ─────────────────────────────────────────────────────────────
 
-    // [{ key, label, value, runId, at }] — each links to its run where there is one
+    // As they stood at `now`: [{ key, label, value, runId, at }], each linked to its run where there is one
     function records(sessions, now = Date.now()) {
         const R = ra(), W = wr();
+        sessions = sessions.filter(s => s.startTime < now);
         const runs = sessions.filter(isRun);
         const out = [];
         const add = (key, label, value, run) => out.push({ key, label, value, runId: run ? run.runId : null, at: run ? run.startTime : null });

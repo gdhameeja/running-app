@@ -369,7 +369,7 @@ const CloudSync = (() => {
                 return writing.then(() => {
                     buffer += `],"courseProgress":${JSON.stringify(courseProgress)}}`;
                     return flush();
-                }).then(() => out.finish(), err => out.cancel().catch(() => {}).then(() => { throw err; }));
+                }).then(() => out.finish()).catch(err => out.cancel().catch(() => {}).then(() => { throw err; }));
             });
         });
     }

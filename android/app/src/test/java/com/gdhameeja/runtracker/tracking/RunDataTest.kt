@@ -1,6 +1,7 @@
 package com.gdhameeja.runtracker.tracking
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -188,6 +189,34 @@ class RunDataTest {
         while (r.status != RunEngine.Status.FINISHED && t < back + 400_000) { t += 500; spoken += r.tick(t) }
         assertTrue(spoken.toString(), spoken.contains("Workout complete! Great job!"))
         assertTrue(r.guidedCompleted)
+    }
+
+    @Test
+    fun aBurstCutOffByAKillIsStillTimed() {
+        val segs = listOf(
+            GuidedSegment("stride", 30, "x", say = "Go!", game = "burst"),
+            GuidedSegment("walk", 60, "x"),
+        )
+        // Killed 15 s into the burst (after "Go!"), and again in the 4 s it's still timed for after it
+        for (cut in listOf(20, 37)) {
+            val e = RunEngine(RunConfig(runId = 7, guided = segs), t0)
+            for (i in 0..cut) { e.onLocation(12.97 + i * 4.0 / 111_195, 77.59, 5.0, t0 + i * 1000L); e.tick(t0 + i * 1000L) }
+            assertNotNull(e.funCoach!!.timing)
+            val saved = t0 + cut * 1000L
+            val r = reload(e, saved)
+            assertEquals(e.funCoach!!.timing!!.toT, r.funCoach!!.timing!!.toT)
+            val back = saved + 60_000
+            r.resume(back)
+            for (i in 1..30) { r.onLocation(12.97 + (cut + i) * 4.0 / 111_195, 77.59, 5.0, back + i * 1000L); r.tick(back + i * 1000L) }
+            assertEquals("Cut at $cut s", 1, r.funCoach!!.results.bursts.size)
+        }
+    }
+
+    @Test
+    fun oneMinuteAndSomeIsSaidRight() {
+        val e = RunEngine(RunConfig(runId = 7, guided = listOf(GuidedSegment("jog", 90, "Recovery jog"))), t0)
+        val said = (0..12).flatMap { e.tick(t0 + it * 500L) }
+        assertTrue(said.toString(), said.contains("Jog. Recovery jog. 1 minute 30 seconds."))
     }
 
     @Test

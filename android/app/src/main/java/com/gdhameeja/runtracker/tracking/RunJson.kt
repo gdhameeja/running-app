@@ -179,6 +179,7 @@ object RunJson {
                     put("seg", f.seg)
                     f.start?.let { st -> put("start", JSONArray().put(st.t).put(st.dist).put(st.steps ?: JSONObject.NULL)) }
                     f.chase?.let { c -> put("chase", JSONArray().put(c.speed).put(c.saidAt).put(c.close).put(c.caught)) }
+                    f.timing?.let { tm -> put("timing", JSONArray().put(tm.seg).put(tm.fromT).put(tm.fromDist ?: JSONObject.NULL).put(tm.toT ?: JSONObject.NULL)) }
                     put("results", funResults(f))
                     put("ref", JSONArray().put(f.bestBurst ?: JSONObject.NULL).put(f.lastBurst ?: JSONObject.NULL)
                         .put(f.bestFinish ?: JSONObject.NULL).put(f.bestSteps ?: JSONObject.NULL))
@@ -246,6 +247,7 @@ object RunJson {
             f.seg = j.getInt("seg")
             j.optJSONArray("start")?.let { a -> f.start = FunCoach.Start(a.getLong(0), a.getDouble(1), if (a.isNull(2)) null else a.getLong(2)) }
             j.optJSONArray("chase")?.let { a -> f.chase = FunCoach.Chase(a.getDouble(0), a.getLong(1), a.getBoolean(2), a.getBoolean(3)) }
+            j.optJSONArray("timing")?.let { a -> f.timing = FunCoach.Timing(a.getInt(0), a.getLong(1), a.optNumber(2), if (a.isNull(3)) null else a.getLong(3)) }
             j.optJSONObject("results")?.let { r ->
                 r.getJSONArray("bursts").arrays().forEach { f.results.bursts += it.getInt(0) to it.getDouble(1) }
                 f.results.finish = if (r.isNull("finish")) null else r.getDouble("finish")

@@ -735,10 +735,15 @@ function adaptFunRun(sess, weather, hour) {
         warm += `It's hot today, ${Math.round(feels)} degrees: shorter bursts, longer walks, and look for shade. `;
         notes.push(`Hot day (${Math.round(feels)}°C): shorter bursts, longer walks`);
         let swapped = 0;
+        // Its words say how long it is, so they change with it
+        const last = (x, sec) => {
+            x.say = x.say.replace(spokenDuration(Math.round(x.duration * 60)), spokenDuration(sec));
+            x.duration = sec / 60;
+        };
         out.segments.forEach((x, i) => {
-            if (x.game === "burst" || x.game === "finish") { x.duration = 10 / 60; x.say = x.say.replace(/\d+ seconds|a minute/, "10 seconds"); }
-            if (x.game === "chase") x.duration = Math.min(x.duration, 0.5);
-            if (x.type === "walk") x.duration += 0.25;
+            if (x.game === "burst" || x.game === "finish") last(x, 10);
+            if (x.game === "chase") last(x, Math.min(Math.round(x.duration * 60), 30));
+            if (x.type === "walk") last(x, Math.round(x.duration * 60) + 15);
             if (x.type === "play" && !x.game && swapped < 2 && i > 2) { Object.assign(x, funMove("shade")); swapped++; }
         });
     }
@@ -819,7 +824,7 @@ const COURSES = [
         levels: {
             beginner: {
                 duration: 6, sessionsPerWeek: 3,
-                description: "20s sprint / 60s jog × 6-8 reps, building to 30s/60s × 10",
+                description: "20s sprint / 60s jog × 6-8 reps, building to 35s/60s",
                 sessions: hiitBeginnerSessions()
             },
             intermediate: {

@@ -72,3 +72,14 @@ const { assert, assertApprox, fakeRuns, sampleRun } = require("./helpers");
     const recap = S.monthRecap([run(15, 5, 30), run(20, 8, 50), run(45, 5, 30)], new Date(2026, 10, 3, 9).getTime());
     assert(recap && recap.month && recap.cur.runs >= 1, "Month recap: last month in a few lines");
 })();
+
+(function testMorningAndRecap() {
+    const S = require("../stats.js");
+    const at = (y, m, d, h) => new Date(y, m, d, h).getTime();
+    const run = (t, km) => ({ runId: t, startTime: t, endTime: t + km * 360000, distance: km * 1000, time: km * 360, pace: 360, timeSeries: [] });
+    const now = at(2026, 11, 23, 8);
+    const days = S.calendar([run(at(2026, 11, 23, 6), 5)], now).flat();
+    assert(!days.find(d => d.runs).future && days.find(d => d.key === "2026-12-24").future, "Calendar: this morning's run shows before noon");
+    const recap = S.monthRecap([run(at(2026, 9, 5, 8), 4), run(at(2026, 10, 10, 8), 9), run(at(2026, 11, 2, 8), 12)], at(2026, 11, 3, 8));
+    assert(recap.records.includes("Longest run: 9.0 km"), "Recap: last month's record stays, even if beaten since");
+})();

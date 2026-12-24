@@ -124,6 +124,17 @@ const RunAnalysis = (() => {
         return ts;
     }
 
+    // [[start, end], ...] with the overlaps joined: two apps can each write the same night's sleep
+    function mergeSpans(spans) {
+        const out = [];
+        [...spans].sort((a, b) => a[0] - b[0]).forEach(([a, b]) => {
+            const last = out[out.length - 1];
+            if (last && a < last[1]) last[1] = Math.max(last[1], b);
+            else out.push([a, b]);
+        });
+        return out;
+    }
+
     // The fastest stretch of `targetM` metres anywhere in a series, as
     // { startM, timeMs }, or null if the series is shorter than that.
     function bestEffort(ts, targetM) {
@@ -150,8 +161,10 @@ const RunAnalysis = (() => {
 
     // The part of a series from `startM` on, re-zeroed so it starts at 0 m, 0 ms.
     function sliceSeries(ts, startM) {
-        const t0 = timeAtDistance(ts, startM);
+        let t0 = timeAtDistance(ts, startM);
         if (t0 == null) return null;
+        // Stood still there (a pause): start as you moved off, as bestEffort does
+        for (const p of ts) if (p.distance === startM) t0 = p.time;
         const first = { distance: 0, time: 0 };
         const p0 = pointAtDistance(ts, startM);
         if (p0) { first.lat = p0[0]; first.lng = p0[1]; }
@@ -788,6 +801,7 @@ ${points.join("\n")}
 
     return {
         seriesFromTrack, seriesForRun, evenPaceSeries, distanceAtTime, timeAtDistance, pointAtDistance,
+        mergeSpans,
         sparseSeries, completeSeries, bestEffort, runBestEffort, sliceSeries, kmSplits, findStops, paceSegments, quantile, metres,
         routeSignature, coverage, sameRoute, groupRoutes, rankRoute,
         MIN_PACE, toGpx, fiveKPace, fiveKFlat, fiveKOnDay, fiveKFromRuns, speedCurve, normalSpeed, vo2max, fitnessAge, segmentTarget, guidedReport, parseDuration, formatDistance, trimRun,

@@ -95,7 +95,10 @@ function minimiseRunScreen(fromHistory) {
 
 function closeRunScreen() {
     setRunScreenState("finished");
-    minimiseRunScreen(false);
+    if (isRunScreenOpen()) return minimiseRunScreen(false);
+    // Already minimised: its panels would still be there for the next run
+    resetRunScreen();
+    renderRunBar();
 }
 
 function resetRunScreen() {
@@ -324,7 +327,8 @@ function displayRunSummary(run) {
             if (tune.reps) lines.push(`Intervals: ${tune.reps.done} of ${tune.reps.of} reps at ${formatPace(tune.pace)} /km vs target ${formatPace(tune.target)} · ${verdict}.`);
             else lines.push(`Tune-In main set: ${formatPace(tune.pace)} /km vs target ${formatPace(tune.target)} · ${verdict}${tune.finished ? "" : " (ended early)"}.`);
         }
-        summaryElement.querySelector(".summary-extra").innerHTML = lines.join("<br>");
+        const extra = summaryElement.querySelector(".summary-extra");
+        if (extra) extra.innerHTML = lines.join("<br>"); // gone if you've already tapped Done
         Today.render();
     }).catch(() => {});
 }

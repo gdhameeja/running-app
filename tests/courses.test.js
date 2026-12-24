@@ -72,3 +72,11 @@ const { assert, assertApprox, fakeRuns, sampleRun } = require("./helpers");
     assert(all.every(s => fitSession(s, 390).segments.every((x, i) => x.duration === s.segments[i].duration &&
         JSON.stringify(RA.segmentTarget(x)) === JSON.stringify(RA.segmentTarget(s.segments[i])))), "Every session is judged the same with the paces in its words");
 })();
+
+(function testHotFunRunSaysItsRealTimes() {
+    const { adaptFunRun, COURSES, spokenDuration } = new Function(require("fs").readFileSync("./courses.js", "utf8") + "; return { adaptFunRun, COURSES, spokenDuration };")();
+    const wrong = Object.values(COURSES.find(c => c.id === "fun-run").levels).flatMap(l => l.sessions)
+        .flatMap(s => adaptFunRun(s, { feelsC: 36 }, 9).session.segments)
+        .filter(x => /\d+ (seconds|minute)/.test(x.say) && !x.say.includes(spokenDuration(Math.round(x.duration * 60))));
+    assert(!wrong.length, `Hot day: every part says how long it now is${wrong.length ? ` (not: ${wrong[0].say})` : ""}`);
+})();
