@@ -29,10 +29,11 @@ const back = (page) => page.evaluate(() => history.back());
 const settle = (page) => page.waitForTimeout(400);
 
 async function finish(page) {
+    const before = await count(page, "stop");
     const box = await page.locator("#stop").boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
-    await page.waitForFunction(() => window.fake.count("stop") > 0);
+    await page.waitForFunction(n => window.fake.count("stop") > n, before);
     await page.mouse.up();
     await shown(page, "#rs-done-btn");
 }
@@ -94,9 +95,12 @@ test("a run: start, minimise, back to it, finish, details, delete", async (page)
     await finish(page);
     await page.click("#rs-details");
     await shown(page, "#rd-delete");
-    await hidden(page, "#run-screen");
     await back(page);
     await hidden(page, "#rd-delete");
+    check(await page.locator("#rs-done-btn").isVisible(), "Back from the details is the summary again");
+    await page.click("#rs-done-btn");
+    await hidden(page, "#run-screen");
+    await settle(page);
     await tab(page, "history");
     await page.locator("#history-list").getByText("1.2").first().click();
     await page.click("#rd-delete");
@@ -135,7 +139,7 @@ test("a course session tapped twice: one run, one enrolment, no old panel after"
     await tab(page, "courses");
     await page.locator("#course-grid > *").nth(1).click();
     await shown(page, "#course-detail");
-    const button = page.locator("#up-next button").first();
+    const button = page.locator("#session-list .guided-run-btn").first();
     await button.dblclick();
     await started(page);
     await settle(page);
@@ -184,6 +188,8 @@ test("Change this week's days opens the plan, and it stays open", async (page) =
     await plan(page, {});
     for (let i = 0; i < 3; i++) {
         await page.evaluate(() => WeekReport.open());
+        // It asks how the week felt before it says anything, the first time
+        if (i === 0) await page.click("#wr-skip");
         await page.locator("#wr-plan").first().click();
         await planOpen(page);
         await settle(page);
