@@ -220,7 +220,12 @@ function stopRun() {
     if (!currentRun.native) { endRun(Date.now()); return; }
     document.getElementById("stop").disabled = true;
     NativeTracker.stop()
-        .then(handleNativeFinished)
+        .then(run => {
+            if (run || !isRunLive()) return handleNativeFinished(run);
+            // The service has nothing left of it: keep what's on the screen
+            currentRun.native = false;
+            return endRun(Date.now());
+        })
         .catch(err => {
             console.error("Could not stop native run:", err);
             document.getElementById("stop").disabled = false;
@@ -329,7 +334,7 @@ function checkForInterruptedRun() {
         const found = unfinished.find(r => r.distance > 50);
         if (!found) return;
         const dist = (found.distance / 1000).toFixed(2);
-        const time = formatTime(Math.floor(found.time || 0));
+        const time = formatDuration(found.time || 0);
         if (!confirm(`Found an interrupted ${found.activity === "walk" ? "walk" : "run"} (${dist} km, ${time}). Save it?`)) return forgetRun(found.runId);
         return getRunById(found.runId).then(run => {
             run.endTime = run.startTime + RunAnalysis.wallOffset(run, (run.time || 0) * 1000);
@@ -339,6 +344,9 @@ function checkForInterruptedRun() {
                 CloudSync.soon();
             });
         });
+    }).catch(err => {
+        console.error("Interrupted run not saved:", err);
+        alert(`Couldn't save the interrupted run: ${err && err.message || err}. It will be offered again next time you open the app.`);
     });
 }
 

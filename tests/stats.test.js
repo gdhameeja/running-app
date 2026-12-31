@@ -49,6 +49,8 @@ const { assert, assertApprox, fakeRuns, sampleRun } = require("./helpers");
     // Predictions
     const pr = S.predictions([run(5, 5, 25)], "4w", now);
     assert(pr[0].label === "5K" && Math.round(pr[0].sec) === 1500 && pr[1].sec > 2 * pr[0].sec && pr[0].was === null, "Race predictions from your 5K, Riegel for longer");
+    const many = Array.from({ length: 12 }, (_, i) => run(i * 3 + 1, 3 + i % 4, (3 + i % 4) * (5.2 + i % 3 * 0.4)));
+    assert(S.predictions(many, "4w", now).every(p => Math.abs(p.sec - RunAnalysis.racePace(many, p.metres, now) * p.metres / 1000) < 1), "...the same times as race day in the plan");
 
     // Strength
     const lad = (d, level) => gym(d, { exercises: [{ id: "push", name: "Push-ups", variation: "x", level, levels: 6, sets: [{ reps: 8, target: 8 }] }] });

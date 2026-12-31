@@ -25,6 +25,8 @@ document.addEventListener("DOMContentLoaded", () => {
             renderHomeRecent();
             renderFeelPicker();
             updateHomeGpsWatch();
+            // Android keeps the app alive for days: the card may still hold yesterday's plan
+            document.addEventListener("visibilitychange", () => { if (!document.hidden) renderTuneInCard(); });
         })
         .catch(error => {
             console.error("Failed to initialize database:", error);

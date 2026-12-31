@@ -239,11 +239,11 @@ function initTargetForm(ghosts) {
         const goal = Math.max(1, Math.round(g.timeSec - shave));
         const chip = document.createElement("button");
         chip.className = "gr-chip";
-        chip.textContent = `${km}K in ${formatTime(goal)}`;
+        chip.textContent = `${km}K in ${formatDuration(goal)}`;
         chip.title = `${shave} s faster than your ${km}K PB`;
         chip.addEventListener("click", () => {
             distSel.value = String(km * 1000);
-            timeIn.value = formatTime(goal);
+            timeIn.value = formatDuration(goal);
             update();
         });
         chips.appendChild(chip);
@@ -265,7 +265,7 @@ function renderPastRuns(runs) {
             <div class="gr-run-row">
                 <div class="gr-run-main">
                     <div class="gr-run-title">${i === 0 ? "Last run · " : ""}${shortDate(r.startTime)}</div>
-                    <div class="gr-run-meta">${(r.distance / 1000).toFixed(2)} km · ${formatTime(Math.round(r.time))} · ${formatPace(r.pace)} /km${r.derived && r.derived.dense ? "" : " · splits only"}</div>
+                    <div class="gr-run-meta">${(r.distance / 1000).toFixed(2)} km · ${formatDuration(Math.round(r.time))} · ${formatPace(r.pace)} /km${r.derived && r.derived.dense ? "" : " · splits only"}</div>
                 </div>
                 <button class="btn-small gr-race" data-id="${r.runId}">Race</button>
             </div>`).join("") +
@@ -308,12 +308,12 @@ function renderRoutes(runs) {
                     <li data-id="${e.run.runId}">
                         <span class="gr-medal">${["🥇", "🥈", "🥉"][i] || i + 1}</span>
                         <span class="gr-board-date">${shortDate(e.run.startTime)}</span>
-                        <span class="gr-board-time">${formatTime(Math.round(e.timeMs / 1000))}</span>
+                        <span class="gr-board-time">${formatDuration(Math.round(e.timeMs / 1000))}</span>
                         <span class="gr-board-pace">${formatPace(e.timeMs / 1000 / (distance / 1000))} /km</span>
                     </li>`).join("")}
             </ol>
             ${entries.length > 5 ? `<p class="gr-note">+ ${entries.length - 5} slower</p>` : ""}
-            <button class="ghost-start-btn">Race your best here (${formatTime(Math.round(best.timeMs / 1000))})</button>`;
+            <button class="ghost-start-btn">Race your best here (${formatDuration(Math.round(best.timeMs / 1000))})</button>`;
         card.querySelectorAll(".gr-board li").forEach(li =>
             li.addEventListener("click", () => openRunDetail(Number(li.dataset.id))));
         card.querySelector(".gr-rename").addEventListener("click", () => {

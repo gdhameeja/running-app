@@ -297,6 +297,10 @@ class RunEngine(val config: RunConfig, now: Long) {
 
         fun formatTime(seconds: Long): String = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 
+        /** 1:05:09 for an hour or more, otherwise 54:27. */
+        fun formatDuration(seconds: Long): String =
+            if (seconds < 3600) formatTime(seconds) else "${seconds / 3600}:${formatTime(seconds % 3600).padStart(5, '0')}"
+
         fun ghostDistanceAtTime(ts: List<TimePoint>, elapsedMs: Long): Double {
             if (ts.isEmpty()) return 0.0
             for (i in ts.indices) {
@@ -447,6 +451,8 @@ class RunEngine(val config: RunConfig, now: Long) {
     private var lastUsableFixAt = now
     private var everFixed = false
     private var gpsSaidAt = 0L
+    /** Fixes were too poor to use since the last point drawn, so the next stretch is an estimate. */
+    private var blindSincePoint = false
     private var gpsBackPending = false
 
     val pointCount get() = pathSegments.sumOf { it.size }
@@ -587,6 +593,8 @@ class RunEngine(val config: RunConfig, now: Long) {
         lastRawFixTime = now
         lastAccuracy = accuracy
         if (accuracy > MAX_ACCURACY_M) return emptyList()
+        // No fix good enough for a while: the filter carries on, but the line across is a guess
+        if (everFixed && now - lastUsableFixAt > GAP_THRESHOLD_MS) blindSincePoint = true
         lastUsableFixAt = now
         everFixed = true
         if (gpsLost) {
@@ -612,6 +620,7 @@ class RunEngine(val config: RunConfig, now: Long) {
         val prev = prevPosition
         if (prev == null) {
             // First fix of the run, or first fix after resuming from pause
+            blindSincePoint = false
             lastFixTime = now
             if (current.isNotEmpty()) pathSegments.add(mutableListOf())
             pathSegments.last().add(point)
@@ -629,6 +638,7 @@ class RunEngine(val config: RunConfig, now: Long) {
             // one; start a fresh segment without counting distance.
             if (isGap) {
                 pathSegments.add(mutableListOf(point))
+                blindSincePoint = false
                 prevPosition = point
                 lastFixTime = now
                 addTrackPoint(now, point, speed, bearing)
@@ -638,7 +648,8 @@ class RunEngine(val config: RunConfig, now: Long) {
         if (!isGap && dist < 3) return emptyList()
 
         lastFixTime = now
-        if (isGap && current.isNotEmpty()) {
+        if ((isGap || blindSincePoint) && current.isNotEmpty()) {
+            blindSincePoint = false
             gapCoords.add(current.last() to point)
             pathSegments.add(mutableListOf(point))
             estimatedDistance += dist

@@ -402,7 +402,7 @@ class RunTrackerService : Service(), LocationListener {
         val elapsedSec = e.elapsedMs(now) / 1000
         val km = e.totalDistance / 1000
         val pace = if (e.totalDistance > 0) RunEngine.formatTime((elapsedSec / km).toLong()) else "--:--"
-        val title = String.format("%.2f km · %s", km, RunEngine.formatTime(elapsedSec)) + if (e.gpsLost) " · no GPS" else ""
+        val title = String.format("%.2f km · %s", km, RunEngine.formatDuration(elapsedSec)) + if (e.gpsLost) " · no GPS" else ""
         var text = "$pace /km"
         val guided = e.config.guided
         if (guided != null && e.guidedIndex in guided.indices) {

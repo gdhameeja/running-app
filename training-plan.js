@@ -28,6 +28,7 @@ const TrainingPlan = (() => {
     const DAY = 86400000;
     const LONG_SPIKE = 1.1;
     const COMEBACK_DAYS = 7, WELCOME_BACK_DAYS = 6;
+    const RACE_EASY_DAYS = 3; // no harder session this soon after a race
     const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
     const GOALS = {
@@ -148,7 +149,7 @@ const TrainingPlan = (() => {
         let left = minutes, i = 0;
         while (left > 0) {
             const run = Math.min(4, left);
-            out.push(seg("run", run, "easy", i === 0 ? `Run-walk, ${minutes} minutes. Run ${run} minutes, easy.` : `Run ${run} minutes, easy.`, { label: "Run easy", intensity: "Easy: you could chat" }));
+            out.push(seg("run", run, "easy", i === 0 ? `Run-walk, ${minutes} minutes. Run ${run} minutes, easy.` : `Run ${run} minute${run === 1 ? "" : "s"}, easy.`, { label: "Run easy", intensity: "Easy: you could chat" }));
             left -= run;
             if (left > 0) { const walk = Math.min(1, left); out.push(seg("walk", walk, "recover", "Walk for a minute.", { label: "Walk", intensity: "Walk" })); left -= walk; }
             i++;
@@ -281,11 +282,22 @@ const TrainingPlan = (() => {
 
     // ─── One day ─────────────────────────────────────────────────────────────
 
+    // The race, if this goal has one. A date left from another goal waits, unused, for
+    // when you go back to it: the plan screen doesn't show it, so nothing may act on it
+    const raceDate = (plan) => (GOALS[plan.goal] || {}).raceM && plan.raceDate || null;
+
+    // Whole days from the race to `day` (-1: the day before it), or null without one
+    function daysFromRace(plan, day) {
+        const at = raceDate(plan);
+        const noon = (t) => new Date(t).setHours(12, 0, 0, 0);
+        return at ? Math.round((noon(day) - noon(at)) / DAY) : null;
+    }
+
     // Week number since the plan began, the block, and where the race is
     function weekInfo(plan, monday) {
         const index = Math.max(0, Math.round((monday - plan.startedAt) / (7 * DAY)));
         let toRace = null;
-        if (plan.raceDate) toRace = Math.round((wr().monday(plan.raceDate) - monday) / (7 * DAY));
+        if (raceDate(plan)) toRace = Math.round((wr().monday(raceDate(plan)) - monday) / (7 * DAY));
         return { index, block: Math.floor(index / 4) + 1, blockWeek: index % 4, toRace: toRace != null && toRace >= 0 ? toRace : null };
     }
 
@@ -336,8 +348,8 @@ const TrainingPlan = (() => {
         const p = paces(ctx.p5);
         const slower = ra().heatSlowdown(isToday ? ctx.weather : null);
 
-        const raceToday = plan.raceDate && R.dayKey(plan.raceDate) === R.dayKey(day);
-        if (raceToday) {
+        const fromRace = daysFromRace(plan, day);
+        if (fromRace === 0) {
             const race = raceDay(plan, { runs: ctx.runs, now: before, p5: ctx.p5, weather: isToday ? ctx.weather : null });
             if (race) {
                 if (race.slower > 0.005) notes.push(`${Math.round(race.slower * 100)}% slower than on a cool day, for today's heat.`);
@@ -350,6 +362,9 @@ const TrainingPlan = (() => {
                     session: { title: `Race: ${race.name}`, type: "plan", description: about, segments: race.segs, plan: { role: "race", day: R.dayKey(day) }, race: { metres: race.metres, targetS: race.targetS } } };
             }
             return { kind: "run", role: "race", title: "Race day", about: "Start easy for the first kilometre, then settle in. Good luck!", why: "Everything this block built up to.", minutes: null, session: null, notes, blockText, gymToo: false };
+        }
+        if (fromRace === 1 && (role || gym)) {
+            return { kind: "rest", title: "Rest", about: "The day after your race. A walk is always good.", why: "Racing takes more out of you than any session here. The plan picks up tomorrow.", notes, blockText };
         }
         if (w.toRace === 0 && role === "long") {
             // The race is this week's long run
@@ -371,6 +386,12 @@ const TrainingPlan = (() => {
             } else if (kind === "quality" && isToday && (ctx.feel === "tired" || (ctx.signals && (ctx.signals.drift || ctx.signals.restingUp)))) {
                 out = { title: `Easy run, ${easyMin} min`, segs: easySegments(easyMin, runWalk), about: `${easyMin} minutes, slow enough to chat.`, why: ctx.feel === "tired" ? "You said you're tired, so today's harder session is an easy run instead." : "Your weekly report saw signs of fatigue, so the harder session is easy this time." };
                 kind = "easy";
+            } else if (fromRace === -1) {
+                out = { title: "Easy run, 20 min", segs: easySegments(20, runWalk), about: "20 minutes, slow enough to chat. Shorter is fine too.", why: "Your race is tomorrow: just enough to loosen up." };
+                kind = "easy";
+            } else if (kind === "quality" && fromRace > 0 && fromRace <= RACE_EASY_DAYS) {
+                out = { title: `Easy run, ${easyMin} min`, segs: easySegments(easyMin, runWalk), about: `${easyMin} minutes, slow enough to chat.`, why: "Your legs are still getting over the race, so the harder session is an easy run." };
+                kind = "easy";
             } else if (kind === "quality") {
                 const list = goal.quality;
                 const type = w.toRace != null && w.toRace <= 1 ? "strides" : list[(w.index + (role === "quality2" ? 1 : 0)) % list.length];
@@ -384,9 +405,10 @@ const TrainingPlan = (() => {
                     // Never more than 10% past the longest run of the last 30 days
                     const grow = w.toRace != null && w.toRace <= 2 ? scale : w.blockWeek === 3 ? 0.85 : 1.08;
                     km = Math.min(goal.longCapKm, base.longest30 / 1000 * Math.min(grow, LONG_SPIKE));
-                    km = Math.max(2, Math.floor(km * 2) / 2);
+                    // Rounded down, in small steps: half-kilometre ones ate the whole 8% up to 6 km, so it never grew
+                    km = Math.max(2, Math.floor(km * 10) / 10);
                 }
-                const m = km ? Math.round(km * easyPace / 60 / 5) * 5 : Math.round(Math.min(hi, (base.typicalMin || lo + 10) * 1.3) / 5) * 5;
+                const m = km ? Math.floor(km * easyPace / 60) : Math.round(Math.min(hi, (base.typicalMin || lo + 10) * 1.3) / 5) * 5;
                 out = { title: km ? `Long run, about ${km} km` : `Long run, ${m} min`, segs: easySegments(m, runWalk, "Long"),
                     about: `${km ? `About ${m} minutes. ` : ""}Easy the whole way: slow enough to chat.`,
                     why: km ? `Your longest in the last 30 days is ${(base.longest30 / 1000).toFixed(1)} km. Runs more than 10% past that were the clearest injury signal in a study of 5,200 runners, so it grows a little at a time.` : "Time on your feet, easy. It turns into a distance once you have a few runs." };
@@ -395,10 +417,11 @@ const TrainingPlan = (() => {
             }
             if (kind === "easy" && !sick) notes.push("Foot core (5 min) fits well after this one.");
             const session = { title: out.title, type: "plan", description: out.about, segments: out.segs, plan: { role: kind, day: R.dayKey(day) } };
-            return { kind: "run", role: kind, title: out.title, about: out.about, why: out.why, minutes: minutesOf(out.segs), session, notes, blockText, gymToo: gym && !sick };
+            return { kind: "run", role: kind, title: out.title, about: out.about, why: out.why, minutes: minutesOf(out.segs), session, notes, blockText, gymToo: gym && !sick && fromRace !== -1 };
         }
         if (gym) {
             if (sick) return { kind: "rest", title: "Rest", about: "Strength can wait until you're better.", why: "Rest helps you get over it sooner.", notes, blockText };
+            if (fromRace === -1) return { kind: "rest", title: "Rest", about: "Your race is tomorrow. A walk is always good.", why: "Strength would leave your legs heavy on the start line.", notes, blockText };
             return { kind: "gym", title: "Strength", about: "Your next full-body workout.", why: "Two strength days a week: fewer injuries and better running economy.", notes, blockText };
         }
         return { kind: "rest", title: "Rest day", about: "Nothing planned. A walk is always good.", why: "Rest is when the training turns into fitness.", notes, blockText };
@@ -431,8 +454,17 @@ const TrainingPlan = (() => {
     // Sessions planned in a week (runs + strength days)
     function weekTarget(plan, monday) {
         const d = weekDays(plan, monday);
-        return d.runDays.length + d.gymDays.length;
+        const all = d.runDays.length + d.gymDays.length;
+        if (!raceDate(plan)) return all;
+        // What the race takes out (dayPlan): strength from the day before to the day after, and the
+        // run the day after. The week's long run isn't one of them: the race stands in for it.
+        const long = d.runDays.length ? Math.max(...d.runDays) : null;
+        const from = (dow) => { const t = new Date(monday); t.setDate(t.getDate() + dow); return daysFromRace(plan, t.getTime()); };
+        return all - d.gymDays.filter(i => Math.abs(from(i)) <= 1).length - d.runDays.filter(i => from(i) === 1 && i !== long).length;
     }
+
+    // Sessions that keep a week: one short is fine, none at all isn't
+    const keepAt = (target) => Math.max(1, target - 1);
 
     // { done, target, keepAt, streak, freezes, kept } — weeks kept with at most one
     // session short; a missed week uses a freeze if you have one (one earned per
@@ -446,7 +478,7 @@ const TrainingPlan = (() => {
             if (paused.has(m)) continue;
             const target = weekTarget(plan, m);
             if (!target) continue;
-            if (count(m) >= target - 1) {
+            if (count(m) >= keepAt(target)) {
                 run++; keptCount++;
                 if (keptCount % 4 === 0) freezes = Math.min(2, freezes + 1);
             } else if (freezes > 0) {
@@ -456,8 +488,8 @@ const TrainingPlan = (() => {
             }
         }
         const target = weekTarget(plan, thisMonday), done = count(thisMonday);
-        const kept = target > 0 && done >= target - 1;
-        return { done, target, keepAt: Math.max(1, target - 1), streak: run + (kept ? 1 : 0), freezes, kept };
+        const kept = target > 0 && done >= keepAt(target);
+        return { done, target, keepAt: keepAt(target), streak: run + (kept ? 1 : 0), freezes, kept };
     }
 
     // True if the session at `t` is your first in WELCOME_BACK_DAYS or more

@@ -86,7 +86,7 @@ const WeekReport = (() => {
         return `<div class="wr-card"><h3>Fitness age</h3>
             <p class="wr-fitness"><b>${ageText}</b> <small>you're ${f.realAge}</small></p>
             <p>Your heart and lungs are as fit as a typical ${f.sex === "male" ? "man" : "woman"} of ${ageText.replace("about ", "")}: ${vs}.${trend}</p>
-            <details class="wr-why"><summary>How is this worked out?</summary><p>Your VO2max (about ${Math.round(f.vo2)} ml/kg/min) is estimated from your fastest recent run, then compared with 22,379 lab treadmill tests in the FRIEND registry, where the middle value at your age is ${f.norm}. It's rough, give or take several years: a run isn't a lab test, and if you rarely run hard it reads low, so a ghost race or a Tune-In run gives it more to go on. What it tracks matters, though: in a review of 33 studies, each step up in fitness (1 MET, about 3.5 VO2max) went with about 13% lower risk of dying early.</p></details>
+            <details class="wr-why"><summary>How is this worked out?</summary><p>Your VO2max (about ${Math.round(f.vo2)} ml/kg/min) is estimated from the best stretches of your recent runs, as if flat and cool, then compared with 22,379 lab treadmill tests in the FRIEND registry, where the middle value at your age is ${f.norm}. It's rough, give or take several years: a run isn't a lab test, and if you rarely run hard it reads low, so a ghost race or a Tune-In run gives it more to go on. What it tracks matters, though: in a review of 33 studies, each step up in fitness (1 MET, about 3.5 VO2max) went with about 13% lower risk of dying early.</p></details>
         </div>`;
     }
 

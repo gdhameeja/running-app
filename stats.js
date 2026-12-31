@@ -196,15 +196,15 @@ const Stats = (() => {
         return { now: pts(r.start, r.end), before: pts(r.prevStart, r.start) };
     }
 
-    // Race times from your fitness now and at the start of the period (Riegel, from the 5K prediction)
+    // Race times from your fitness now and at the start of the period, flat and cool: the
+    // same sum as race day in the plan (RunAnalysis.racePace), so the two agree
     const RACES = [["5K", 5000], ["10K", 10000], ["Half", 21097.5], ["Marathon", 42195]];
     function predictions(sessions, period, now = Date.now()) {
         const R = ra();
-        const at = (t) => R.fiveKPace(sessions, t);
-        const p5 = at(now), was = at(range(period, now).start);
-        if (!p5) return null;
-        const time = (p, m) => p * 5 * Math.pow(m / 5000, 1.06);
-        return RACES.map(([label, m]) => ({ label, metres: m, sec: time(p5, m), was: was ? time(was, m) : null }));
+        const then = range(period, now).start;
+        const time = (m, t) => { const p = R.racePace(sessions, m, t); return p ? p * m / 1000 : null; };
+        if (!time(5000, now)) return null;
+        return RACES.map(([label, m]) => ({ label, metres: m, sec: time(m, now), was: time(m, then) }));
     }
 
     // Routes run 3+ times: { name, count, first, best, latest } (seconds over the route's ranked distance)

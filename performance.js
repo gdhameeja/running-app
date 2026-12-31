@@ -148,7 +148,7 @@ function renderVO2max(runs) {
         const note = document.querySelector("#vo2max-section .vo2max-note");
         WeekReport.profile().then(me => {
             const f = WeekReport.fitness(runs, Date.now(), me);
-            const base = "From your predicted 5K: your best recent run of 1.5 km or more.";
+            const base = "From your predicted 5K: the best stretches of your recent runs, as if flat and cool.";
             note.textContent = f.age ? `${base} Fitness age: about ${f.age} (you're ${f.realAge}).` : `${base} Add your birth year in a weekly report to see your fitness age.`;
         });
     } else {

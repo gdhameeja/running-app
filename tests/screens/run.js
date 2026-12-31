@@ -279,6 +279,79 @@ test("nothing is wider than a small phone", async (page) => {
     await wide("the plan");
 }, { width: 340 });
 
+test("an open course isn't covered by the active course's banner", async (page) => {
+    await tab(page, "courses");
+    await page.locator("#course-grid > *").nth(1).click();
+    await shown(page, "#course-detail");
+    await page.click("#start-course");
+    await tab(page, "stats");
+    await tab(page, "courses");
+    await settle(page);
+    check(await page.locator("#course-detail").isVisible(), "The course is still open");
+    check(!await page.locator("#active-course-banner").isVisible(), "No banner on top of it");
+    await page.click("#back-to-courses");
+    await shown(page, "#active-course-banner");
+});
+
+test("a gym workout: start, log sets, finish, saved", async (page) => {
+    await page.click("#open-gym");
+    await shown(page, "#gym-add-routine");
+    await page.locator(".gym-next .gym-start").click();
+    await shown(page, "#gym-finish");
+    check(await count(page, "workoutCues") > 0, "It says the first set");
+    if (await page.locator("#gym-weight").count()) await page.fill("#gym-weight", "0");
+    await page.click("#gym-done");
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem("gymDraft")).items.some(i => i.done.length));
+    await page.click("#gym-finish");
+    await page.waitForFunction(() => getAllRuns().then(r => r.length === 1 && r[0].activity === "strength" && r[0].exercises.length === 1));
+    check(await page.evaluate(() => localStorage.getItem("gymDraft")) === null, "Nothing left unfinished");
+});
+
+// A workout with one set done, as the app leaves it when it's killed
+const draft = (page) => page.evaluate(() => {
+    const r = StrengthPlanner.DEFAULT_ROUTINES[0];
+    const items = r.exercises.map(ex => ({ ex, target: { sets: 2, reps: 8, weight: 0 }, done: [] }));
+    items[0].done.push({ weight: 0, reps: 8, target: 8 });
+    localStorage.setItem("gymDraft", JSON.stringify({ routine: r.id, title: r.title, startTime: Date.now() - 600000, lastSetAt: Date.now() - 300000, at: 0, restEndsAt: null, holdEndsAt: null, items }));
+});
+
+test("an unfinished workout is offered in the gym if a run was going at launch", async (page) => {
+    await page.click("#start");
+    await started(page);
+    await draft(page);
+    await page.evaluate(() => { fake.move(1000, 360); fake.keep(); });
+    await page.reload();
+    await started(page);
+    check(!await page.evaluate(() => Gym.active()), "Not asked during the run");
+    if (!await page.locator("#run-screen").isVisible()) await page.click("#run-bar");
+    await finish(page);
+    await page.click("#rs-done-btn");
+    await hidden(page, "#run-screen");
+    await settle(page);
+    await page.click("#open-gym");
+    await shown(page, "#gym-finish");
+    check(await page.evaluate(() => JSON.parse(localStorage.getItem("gymDraft")).items[0].done.length) === 1, "The set done before is still there");
+    await page.click("#gym-finish");
+    await page.waitForFunction(() => getAllRuns().then(r => r.some(x => x.activity === "strength" && x.routine)));
+});
+
+test("Finish still ends the run if the service lost it", async (page) => {
+    await page.click("#start");
+    await started(page);
+    await page.evaluate(() => { fake.move(1500, 540); fake.run = null; });
+    await finish(page);
+    check(!await page.evaluate(() => isRunLive()), "The run is over");
+    check(Math.round(await page.evaluate(() => getAllRuns().then(r => r[0].distance))) === 1500, "Saved with its distance");
+});
+
+test("the Tune-In card is planned again when you come back to the app", async (page) => {
+    await seed(page, [[1, 5, 30], [3, 5, 31], [5, 4, 25], [7, 5, 30], [9, 5, 32], [11, 4, 25]]);
+    await tab(page, "courses");
+    await page.locator("#tunein-start").waitFor();
+    await page.evaluate(() => { document.getElementById("tunein-card").innerHTML = "yesterday"; document.dispatchEvent(new Event("visibilitychange")); });
+    await page.locator("#tunein-start").waitFor();
+});
+
 // ─── Running them ────────────────────────────────────────────────────────────
 
 function serve() {

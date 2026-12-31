@@ -4,6 +4,9 @@
 (() => {
     const listeners = [];
     const fake = window.fake = { calls: [], run: null, startDelay: 0 };
+    // A run that is still going after the page is loaded again
+    fake.keep = () => sessionStorage.setItem("fakeRun", JSON.stringify(fake.run));
+    try { fake.run = JSON.parse(sessionStorage.getItem("fakeRun")); sessionStorage.removeItem("fakeRun"); } catch (e) { /* none */ }
     const count = (name) => fake.calls.filter(c => c[0] === name).length;
     fake.count = count;
     fake.last = (name) => (fake.calls.filter(c => c[0] === name).pop() || [])[1];
@@ -48,7 +51,7 @@
         },
         pause: async () => { fake.run.status = "paused"; emit(); },
         resume: async () => { fake.run.status = "running"; emit(); },
-        stop: async () => { fake.run.status = "finished"; return { run: snapshot() }; },
+        stop: async () => { if (!fake.run) return { run: null }; fake.run.status = "finished"; return { run: snapshot() }; },
         getState: async () => ({ run: fake.run ? snapshot() : null }),
         clear: async () => { fake.run = null; },
         isIgnoringBatteryOptimizations: async () => ({ value: true }),

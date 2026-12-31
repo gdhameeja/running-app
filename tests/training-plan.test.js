@@ -29,7 +29,7 @@ const { assert, assertApprox, fakeRuns, sampleRun } = require("./helpers");
     assert(!TP.strengthWeek(null, mon).deload, "No plan: strength never eases off on its own");
     assert(!TP.strengthWeek(plan, mon + 2 * 7 * DAY).deload && TP.strengthWeek(plan, mon + 3 * 7 * DAY + DAY).deload, "Strength eases off in the plan's easier week");
     assert(!TP.strengthWeek(plan, mon + 4 * 7 * DAY).deload, "...and builds again in the next block");
-    const racing = Object.assign({}, plan, { raceDate: mon + 5 * 7 * DAY + 5 * DAY });
+    const racing = Object.assign({}, plan, { goal: "10k", raceDate: mon + 5 * 7 * DAY + 5 * DAY });
     assert(!TP.strengthWeek(racing, mon + 3 * 7 * DAY).deload, "Two weeks out, strength as usual, even in an easier week");
     assert(TP.strengthWeek(racing, mon + 4 * 7 * DAY).deload && TP.strengthWeek(racing, mon + 5 * 7 * DAY).text === "Race week", "The last week before the race and race week are lighter");
     assert(Object.values(TP.roles([1, 3, 6], "start")).every(r => r !== "quality"), "Starting out: no hard sessions at all");
@@ -47,6 +47,14 @@ const { assert, assertApprox, fakeRuns, sampleRun } = require("./helpers");
     assert(/5,200 runners/.test(long.why), "...and says why");
     const easier = TP.dayPlan(Object.assign({}, plan, { startedAt: mon - 3 * 7 * DAY }), sunday, ctx(sunday));
     assert(/easier week/.test(easier.blockText) && Number(/about ([\d.]+) km/.exec(easier.title)[1]) < 8, "Every fourth week is easier, the long run shorter");
+
+    // It grows from any distance, by the title or by the minutes, and never past the 10%
+    for (const from of [3, 4, 5, 5.5, 6, 8, 11]) {
+        const p5 = 360, easyPace = 487.5;
+        const p = TP.dayPlan(plan, sunday, ctx(sunday, { p5, runs: [run(mon - 2 * DAY, from, from * 8), run(mon - 4 * DAY, 3, 24)] }));
+        const to = Number(/about ([\d.]+) km/.exec(p.title)[1]), byTime = p.minutes * 60 / easyPace;
+        assert(to > from && byTime > from && to <= from * 1.1 && byTime <= from * 1.1, `The long run grows from ${from} km (to ${to} km, ${p.minutes} min)`);
+    }
 
     // Paces from the 5K, and only easy runs by feel
     const thu = mon + 3 * DAY + 9 * 3600000;
@@ -86,6 +94,22 @@ const { assert, assertApprox, fakeRuns, sampleRun } = require("./helpers");
     assert(TP.dayPlan(race, race.raceDate, ctx(race.raceDate)).role === "race", "Race day is race day");
     assert(TP.dayPlan(race, mon + 20 * DAY + 9 * 3600000, ctx(mon + 20 * DAY, { today: false })).kind === "rest", "Race week: the race is the long run");
 
+
+    // A race date left behind by another goal does nothing
+    for (const goal of ["fitter", "start"]) {
+        const left = Object.assign({}, race, { goal }), none = Object.assign({}, left, { raceDate: null });
+        const text = (p) => JSON.stringify(TP.week(p, mon + 14 * DAY, ctx(0)));
+        assert(text(left) === text(none) && !TP.strengthWeek(left, mon + 14 * DAY).deload, `No taper or race day once the goal is "${goal}"`);
+    }
+
+    // The days around a race: runs Tue/Thu/Sun, strength Mon/Fri
+    const around = (dow, by) => { const r = Object.assign({}, race, { raceDate: mon + dow * DAY + 9 * 3600000 }); return TP.dayPlan(r, r.raceDate + by * DAY, ctx(0, { today: false })); };
+    assert(around(5, -1).kind === "rest" && around(3, 1).kind === "rest", "No strength the day before a race or the day after");
+    assert(around(4, -1).role === "easy" && around(4, -1).minutes === 20, "A run the day before is short and easy");
+    assert(around(2, 1).kind === "rest" && around(1, 2).role === "easy", "Rest the day after, and no harder session in the next few days");
+    const target = (dow) => TP.weekTarget(Object.assign({}, race, { raceDate: mon + dow * DAY + 9 * 3600000 }), mon);
+    assert(target(5) === 4 && target(6) === 5 && TP.weekTarget(race, mon) === 5, `What a race takes out of its week isn't held against the streak (${target(5)}, ${target(6)})`);
+
     // This week only
     const moved = Object.assign({}, plan, { weeks: { [WR.dayKey(mon)]: { runDays: [2, 4, 5], gymDays: [0] } } });
     assert(TP.weekDays(moved, mon).runDays.join() === "2,4,5" && TP.weekDays(moved, mon + 7 * DAY).runDays.join() === "1,3,6", "Moving days changes one week only");
@@ -108,6 +132,11 @@ const { assert, assertApprox, fakeRuns, sampleRun } = require("./helpers");
     assert(st.streak > 0, "A week marked ill or away doesn't break it");
     const light = Object.assign(sess(mon + 9 * 3600000), { activity: "strength", light: true, distance: 0 });
     assert(TP.streak(p0, [light], mon + DAY).done === 0, "Foot core doesn't count as a session");
+
+    const once = Object.assign({}, p0, { runDays: [6], gymDays: [] });
+    st = TP.streak(once, [], mon + DAY);
+    assert(st.streak === 0 && !st.kept, "One session a week: a week with none isn't kept");
+    assert(TP.streak(once, [sess(mon + 9 * 3600000)], mon + DAY).kept, "...and one keeps it");
 
     // Going from 5 sessions a week to 9: the weeks before keep the target they had
     const busier = Object.assign({}, p0, { runDays: [0, 1, 2, 3, 5, 6], gymDays: [0, 2, 4] });
@@ -197,7 +226,7 @@ const { assert, assertApprox, fakeRuns, sampleRun } = require("./helpers");
     assert(race("10k", { raceCourse: { name: "Hill", points } }).session.segments[0].pace === ten.session.segments[0].pace, "A course for another distance isn't used");
     const sameTime = race("5k", { raceCourse: { name: "Hill", points }, raceGoalS: 1500 }).session;
     assert(Math.abs(sameTime.race.targetS - 1500) <= 3 && sameTime.segments[0].pace > sameTime.segments[4].pace, "With a goal time, hills move the kilometres, not the finish");
-    assert(race("fitter").session === null && race("5k", {}, { runs: [], p5: null }).session === null, "No race distance, or nothing to go on: a plain run");
+    assert(race("fitter").role !== "race" && race("5k", {}, { runs: [], p5: null }).session === null, "No race distance: no race day. Nothing to go on: a plain run");
     assert(TP.parseGoalTime("24:30", 5000) === 1470 && TP.parseGoalTime("1:55", 21097.5) === 6900 && TP.parseGoalTime("1:55:00", 21097.5) === 6900 && TP.parseGoalTime("3:00", 5000) === null, "Goal times: 24:30, 1:55 for a half, and nothing impossible");
 
     // Interval reps of a real distance, the same work whichever you pick

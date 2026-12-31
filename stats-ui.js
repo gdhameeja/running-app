@@ -182,7 +182,7 @@ const StatsUI = (() => {
         const fmt = (s) => formatDuration(Math.round(s));
         $("st-predict").innerHTML = `<h3>Race predictions</h3><table class="rd-table st-predict"><tr><th></th><th>Now</th><th>${Stats.PERIODS[state.period].label} ago</th></tr>
             ${p.map(r => `<tr><td>${r.label}</td><td><b>${fmt(r.sec)}</b></td><td>${r.was ? `${fmt(r.was)}${Math.abs(r.was - r.sec) >= 5 ? ` <small>${r.sec < r.was ? "▲" : "▼"} ${formatDuration(Math.round(Math.abs(r.was - r.sec)))}</small>` : ""}` : "–"}</td></tr>`).join("")}</table>
-            <p class="st-note">From your fastest recent run, scaled by Riegel's formula. Longer races assume you've trained for the distance.</p>`;
+            <p class="st-note">From the best stretches of your recent runs, as if flat and cool. The race day plan uses the same times, then adds the day's heat and hills. Longer races assume you've trained for the distance.</p>`;
     }
 
     function routes(all) {

@@ -111,11 +111,13 @@ const StrengthPlanner = (() => {
         return p ? Object.assign({}, p, { sets: ex.sets, restSec: ex.restSec }) : ex;
     }
 
-    // The workout after the one you did last, by title; the first if none match
+    // The workout after the one you did last; the first if none match. By id, so renaming
+    // one doesn't lose your place, or by title for sessions saved before they kept the id
     function upNext(routines, sessions) {
         if (!routines.length) return -1;
         const last = sessions.filter(s => s.activity === "strength" && s.endTime && !s.light).sort((a, b) => b.startTime - a.startTime)[0];
-        const i = last ? routines.findIndex(r => r.title === last.title) : -1;
+        const byId = last && last.routine ? routines.findIndex(r => r.id === last.routine) : -1;
+        const i = byId >= 0 ? byId : last ? routines.findIndex(r => r.title === last.title) : -1;
         return i < 0 ? 0 : (i + 1) % routines.length;
     }
 

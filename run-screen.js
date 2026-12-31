@@ -311,7 +311,7 @@ function displayRunSummary(run) {
             const n = r.route.ranked.entries.length;
             lines.push(r.rank === 1
                 ? `🥇 Fastest of ${n} runs on ${escapeHtml(r.route.name)}!`
-                : `${ordinal(r.rank)} of ${n} on ${escapeHtml(r.route.name)} (best ${formatTime(Math.round(r.route.ranked.entries[0].timeMs / 1000))})`);
+                : `${ordinal(r.rank)} of ${n} on ${escapeHtml(r.route.name)} (best ${formatDuration(Math.round(r.route.ranked.entries[0].timeMs / 1000))})`);
         }
         if (run.guided) {
             const rep = RunAnalysis.guidedReport(run, run.guided, RunAnalysis.fiveKOnDay(runs, run));

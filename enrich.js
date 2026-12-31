@@ -196,6 +196,9 @@ const Enrich = (() => {
         return { feel, sleepMin, restingHr, baseline, why: why.join(", ") };
     }
 
+    // Yesterday's sleep says nothing about today
+    const fresh = () => readiness && Date.now() - readiness.at < 6 * 3600000 ? readiness : null;
+
     function refreshReadiness() {
         if (!health.granted) return Promise.resolve(null);
         const now = Date.now();
@@ -243,7 +246,10 @@ const Enrich = (() => {
     function refresh() {
         refreshedAt = Date.now();
         return refreshHealth().then(() => refreshReadiness())
-            .then(() => { if (typeof renderFeelPicker === "function") renderFeelPicker(); })
+            .then(() => {
+                if (typeof renderFeelPicker === "function") renderFeelPicker();
+                if (typeof renderTuneInCard === "function") renderTuneInCard();
+            })
             .then(() => pass()).then(n => { if (n) CloudSync.soon(); }).catch(() => {});
     }
 
@@ -264,9 +270,8 @@ const Enrich = (() => {
     return {
         init, pass, afterRun, connectHealth, dailyHealth, refreshHealth, refreshReadiness, todayWeather, suggest, elevation, routePoints, weather, heartRate, missing,
         healthState: () => health,
-        readinessNow: () => readiness && Date.now() - readiness.at < 6 * 3600000
-            ? { sleepMin: readiness.sleepMin, restingHr: readiness.restingHr, baseline: readiness.baseline, suggested: readiness.feel } : null,
-        readiness: () => readiness,
+        readinessNow: () => fresh() && { sleepMin: readiness.sleepMin, restingHr: readiness.restingHr, baseline: readiness.baseline, suggested: readiness.feel },
+        readiness: fresh,
     };
 })();
 

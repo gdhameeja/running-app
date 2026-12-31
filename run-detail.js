@@ -83,9 +83,9 @@ const RunDetail = (() => {
             <div class="rd-body">
                 <div class="rd-stats">
                     <div><span>${(run.distance / 1000).toFixed(2)}</span><small>km</small></div>
-                    <div><span>${formatTime(Math.round(run.time))}</span><small>time</small></div>
+                    <div><span>${formatDuration(Math.round(run.time))}</span><small>time</small></div>
                     <div><span>${formatPace(run.pace)}</span><small>/km</small></div>
-                    ${hasTrack ? `<div><span>${formatTime(Math.round(stoppedMs / 1000))}</span><small>stopped</small></div>` : ""}
+                    ${hasTrack ? `<div><span>${formatDuration(Math.round(stoppedMs / 1000))}</span><small>stopped</small></div>` : ""}
                 </div>
                 <div id="rd-tags"></div>
                 <div id="rd-conditions">${conditionsHtml(run)}</div>
@@ -345,7 +345,7 @@ const RunDetail = (() => {
 
         stops.forEach(s => {
             L.circleMarker([s.lat, s.lng], { radius: 7, color: "#fff", weight: 2, fillColor: "#ff9800", fillOpacity: 1 })
-                .bindTooltip(`Stopped ${formatTime(Math.round(s.durationMs / 1000))} at ${(s.distance / 1000).toFixed(2)} km`)
+                .bindTooltip(`Stopped ${formatDuration(Math.round(s.durationMs / 1000))} at ${(s.distance / 1000).toFixed(2)} km`)
                 .addTo(map);
         });
         if (bounds) {
@@ -386,7 +386,7 @@ const RunDetail = (() => {
     function renderStops(stops) {
         const box = document.getElementById("rd-stops");
         box.innerHTML = stops.length
-            ? `<ul class="rd-stops">${stops.map(s => `<li>Stopped <b>${formatTime(Math.round(s.durationMs / 1000))}</b> at ${(s.distance / 1000).toFixed(2)} km (${formatTime(Math.round(s.timeMs / 1000))} in)</li>`).join("")}</ul>`
+            ? `<ul class="rd-stops">${stops.map(s => `<li>Stopped <b>${formatDuration(Math.round(s.durationMs / 1000))}</b> at ${(s.distance / 1000).toFixed(2)} km (${formatDuration(Math.round(s.timeMs / 1000))} in)</li>`).join("")}</ul>`
             : '<p class="gr-note">No stops longer than 10 seconds.</p>';
     }
 
@@ -489,7 +489,7 @@ const RunDetail = (() => {
             <h3>Check-ins</h3>
             <p class="rd-guided-summary">You checked in <b>${run.ratings.length}</b> time${run.ratings.length > 1 ? "s" : ""}, average effort <b>${avg.toFixed(1)}</b> of 5.</p>
             <div class="rd-checkins">${run.ratings.map(([t, r]) =>
-                `<span class="rd-checkin e${r}" title="${EFFORT_LABELS[r]}"><b>${r}</b><small>${formatTime(Math.round(t / 1000))}</small></span>`).join("")}</div>`;
+                `<span class="rd-checkin e${r}" title="${EFFORT_LABELS[r]}"><b>${r}</b><small>${formatDuration(Math.round(t / 1000))}</small></span>`).join("")}</div>`;
     }
 
     // Fun Run: no verdicts, just what you did and how quick the strides were
@@ -639,7 +639,7 @@ const RunDetail = (() => {
         const p = RunAnalysis.pointAtDistance(r.series, d);
         if (p) r.you.setLatLng(p);
         document.getElementById("rd-scrub").value = String(Math.round(r.t / r.total * 1000));
-        let text = `${formatTime(Math.round(r.t / 1000))} · ${(d / 1000).toFixed(2)} km`;
+        let text = `${formatDuration(Math.round(r.t / 1000))} · ${(d / 1000).toFixed(2)} km`;
         if (r.ghost) {
             // Like the AR view: the race is on distance, so the ghost runs along your route
             const gd = Math.min(RunAnalysis.distanceAtTime(r.ghostSeries, r.t), r.targetM);

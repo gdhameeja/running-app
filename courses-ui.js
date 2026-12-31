@@ -281,7 +281,8 @@ document.getElementById("start-course").addEventListener("click", () => {
 function refreshActiveBanner() {
     getActiveCourses().then(active => {
         const banner = document.getElementById("active-course-banner");
-        if (active.length === 0) {
+        // Not on top of a course you have open (coming back to the tab)
+        if (active.length === 0 || document.getElementById("course-detail").style.display === "block") {
             banner.style.display = "none";
             return;
         }

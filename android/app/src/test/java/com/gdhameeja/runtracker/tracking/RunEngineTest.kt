@@ -104,6 +104,34 @@ class RunEngineTest {
     }
 
     @Test
+    fun poorGpsIsBridgedAsEstimatedDistance() {
+        val r = runner()
+        r.run(30, 3.5)
+        r.run(60, 3.5, accuracy = 50.0) // fixes keep coming, none good enough to use
+        r.run(10, 3.5)
+        assertEquals(100 * 3.5, r.engine.totalDistance, 10.0)
+        assertEquals(213.5, r.engine.estimatedDistance, 8.0)
+        assertEquals(1, r.engine.gapCoords.size)
+        assertEquals(2, r.engine.pathSegments.size)
+    }
+
+    @Test
+    fun aFewPoorFixesAreNotAGap() {
+        val r = runner()
+        r.run(30, 3.5)
+        r.run(5, 3.5, accuracy = 50.0)
+        r.run(10, 3.5)
+        assertEquals(0.0, r.engine.estimatedDistance, 0.0)
+        assertEquals(1, r.engine.pathSegments.size)
+    }
+
+    @Test
+    fun anHourOrMoreIsShownInHours() {
+        assertEquals("54:27", RunEngine.formatDuration(3267))
+        assertEquals("1:05:09", RunEngine.formatDuration(3909))
+    }
+
+    @Test
     fun pausedTimeAndMovementAreNotCounted() {
         val r = runner()
         r.run(60, 3.5)

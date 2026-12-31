@@ -217,6 +217,8 @@ const pushEx = { id: "pushup", name: "Push-up", sets: 3, repLow: 8, repHigh: 12,
     assert(SP.upNext(plan, []) === 0, "Up next: A to begin with");
     assert(SP.upNext(plan, [did("Full body A", 1), did("Full body B", 2)]) === 2, "Up next: C after B");
     assert(SP.upNext(plan, [did("Full body C", 5), did("Full body A", 1)]) === 0, "Up next: back to A after C");
+    const renamed = plan.map((r, i) => i === 1 ? Object.assign({}, r, { title: "Push day" }) : r);
+    assert(SP.upNext(renamed, [Object.assign(did("Full body B", 2), { routine: plan[1].id })]) === 2, "Up next: renaming a workout doesn't lose your place");
     assert(SP.upNext(plan, [did("Something else", 9)]) === 0, "Up next: A after a workout not in the list");
 
     // What Stats shows

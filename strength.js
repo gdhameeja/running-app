@@ -11,6 +11,7 @@ const Gym = (() => {
 
     let routines = null;
     let past = [];
+    let offered = false; // the workout the app lost, asked about once a launch
     let week = { deload: false, text: "" }; // TrainingPlan.strengthWeek, from your plan
     let session = null;
     let editing = null;
@@ -62,6 +63,22 @@ const Gym = (() => {
 
     function loadDraft() {
         try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); } catch (e) { return null; }
+    }
+
+    // ─── The screen, kept on during a workout ────────────────────────────────
+
+    let wakeLock = null;
+
+    function requestWakeLock() {
+        if (!("wakeLock" in navigator) || (wakeLock && !wakeLock.released)) return;
+        navigator.wakeLock.request("screen").then(l => {
+            if (session) wakeLock = l; else l.release();
+        }).catch(() => {}); // refused (battery saver): the workout goes on without it
+    }
+
+    function releaseWakeLock() {
+        if (wakeLock) wakeLock.release().catch(() => {});
+        wakeLock = null;
     }
 
     // ─── Voice ───────────────────────────────────────────────────────────────
@@ -117,7 +134,7 @@ const Gym = (() => {
         const feel = todayFeel();
         const f = feel.feel || feel.suggested || "normal";
         session = {
-            title: routine.title, light: routine.extra || undefined, startTime: Date.now(), at: 0, restEndsAt: null, holdEndsAt: null,
+            routine: routine.id, title: routine.title, light: routine.extra || undefined, startTime: Date.now(), at: 0, restEndsAt: null, holdEndsAt: null,
             deload: (week.deload && !routine.extra) || undefined,
             items: routine.exercises.map(ex => ({ ex, target: targetFor(ex, f, routine.extra), done: [] })),
         };
@@ -251,7 +268,7 @@ const Gym = (() => {
         // The draft goes only once this is safely stored. Put, not add: the app may
         // have died between the two last time.
         return updateRun({
-            runId: s.startTime, activity: "strength", title: s.title, light: s.light, deload: s.deload, startTime: s.startTime, endTime: end,
+            runId: s.startTime, activity: "strength", routine: s.routine, title: s.title, light: s.light, deload: s.deload, startTime: s.startTime, endTime: end,
             distance: 0, time: (end - s.startTime) / 1000, pace: 0, timeSeries: [], exercises,
             feel: todayFeel().feel || undefined,
         }).then(() => {
@@ -502,6 +519,7 @@ const Gym = (() => {
 
     function open() {
         if (isRunLive()) { alert("Finish your run before starting a workout."); return Promise.resolve(); }
+        if (!offered) return init().then(() => shown() ? null : openPicker());
         return openPicker();
     }
 
@@ -538,10 +556,12 @@ const Gym = (() => {
         if (label) label.textContent = session ? "Back to workout" : "Gym";
     }
 
-    // A workout the app lost: carry on with it, or keep what was done
+    // A workout the app lost: carry on with it, or keep what was done. At launch, or the first
+    // time you open the gym if a run was going then. Resolves once it's settled.
     function init() {
+        offered = true;
         const draft = loadDraft();
-        if (!draft || !draft.items) return;
+        if (!draft || !draft.items) return Promise.resolve();
         session = draft;
         const did = draft.items.reduce((n, i) => n + i.done.length, 0);
         if (confirm(`You have an unfinished workout (${did} set${did === 1 ? "" : "s"} done). Carry on with it?`)) {
@@ -551,22 +571,23 @@ const Gym = (() => {
                 requestWakeLock();
                 resumeVoice();
             }
-            openPicker();
+            renderButton();
+            return openPicker();
         } else {
             // It ended with its last set, not now, which could be days later.
             // Saying no must always end the prompt: whatever goes wrong while
             // saving, the draft goes, or it would be asked about on every launch.
             const drop = () => { session = null; saveDraft(); renderButton(); };
             try {
-                Promise.resolve(finish({ end: draft.lastSetAt || Date.now(), silent: true }))
+                return Promise.resolve(finish({ end: draft.lastSetAt || Date.now(), silent: true }))
                     .catch(err => console.warn("Old workout not saved:", err))
                     .then(drop);
             } catch (err) {
                 console.warn("Old workout not saved:", err);
                 drop();
+                return Promise.resolve();
             }
         }
-        renderButton();
     }
 
     document.addEventListener("visibilitychange", () => {
